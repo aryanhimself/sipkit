@@ -1,5 +1,17 @@
 # sipkit-engine-native
 
+## 0.4.0
+
+### Patch Changes
+
+- Updated dependencies [cbb6f6c]
+- Updated dependencies [cbb6f6c]
+- Updated dependencies [2a417f5]
+- Updated dependencies [2a417f5]
+- Updated dependencies [07f2ca1]
+- Updated dependencies [2a417f5]
+  - sipkit-core@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes

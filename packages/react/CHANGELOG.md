@@ -1,5 +1,28 @@
 # sipkit-react
 
+## 0.4.0
+
+### Minor Changes
+
+- 2a417f5: Events and status for apps.
+
+  - react: `useSoftphoneEvents({ onIncomingCall, onOutgoingCall, onRinging, onAnswered, onHold, onResume, onMute, onUnmute, onMissedCall, onCallEnded, onCallsChanged, onStatusChange, onRegistered, onUnregistered, onRegistrationFailed, onCdr, onNotification, onMessage, onDtmf })`; every call handler gets the call and the full phone status.
+  - react: `usePhoneStatus()` (state 'offline' | 'connecting' | 'available' | 'dnd' | 'ringing' | 'dialing' | 'on-call' | 'on-hold', all live calls by state, active call, mute, lines) and `useCall(id)` (one call's controls, for several calls at once).
+  - ui: the same `on…` callbacks as `<Softphone>` props.
+  - core: `getPhoneStatus(api)`, `phoneStatusOf(snapshot, maxLines)`, `subscribeFriendlyEvents(api, cb)`, and the `sipkit:status:changed` window event.
+
+- 2a417f5: Window events: every softphone event as a `CustomEvent` on `window` (`sipkit:<event>`), plus friendly events for building UI: `sipkit:registered`, `sipkit:unregistered`, `sipkit:registration:failed`, `sipkit:call:incoming`, `sipkit:call:outgoing`, `sipkit:call:ringing`, `sipkit:call:answered`, `sipkit:call:held` / `unheld`, `sipkit:call:muted` / `unmuted`, `sipkit:call:missed`, `sipkit:calls:changed`. Turn on with core config `windowEvents: true`, `<Softphone windowEvents>`, `<sipkit-phone window-events>` or `bridgeEventsToWindow(api)`. `detail` is a plain copy; typed via `SipkitWindowEventMap`. See docs/events.md.
+
+### Patch Changes
+
+- Updated dependencies [cbb6f6c]
+- Updated dependencies [cbb6f6c]
+- Updated dependencies [2a417f5]
+- Updated dependencies [2a417f5]
+- Updated dependencies [07f2ca1]
+- Updated dependencies [2a417f5]
+  - sipkit-core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
