@@ -192,7 +192,7 @@ describe('updateConfig', () => {
   it('validates the merged config and keeps the old one on error', async () => {
     const { softphone } = await createTestSoftphone();
     await expect(softphone.updateConfig({ maxLines: 99 })).rejects.toBeInstanceOf(ConfigError);
-    expect(softphone.config.maxLines).toBe(2);
+    expect(softphone.config.maxLines).toBe(4);
   });
 
   it('refuses transport changes during a call', async () => {

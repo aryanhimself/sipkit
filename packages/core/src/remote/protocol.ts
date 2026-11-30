@@ -350,10 +350,10 @@ export const PROVISION_KEYS = [
 
 /**
  * Per-user preferences a client may change with `updateConfig` (Settings screen): voice
- * processing and the dial prefix. They never touch credentials or the transport, so they do
+ * processing, the dial prefix and the number of lines. They never touch credentials or the transport, so they do
  * not need the provisioning approval.
  */
-export const PREFERENCE_KEYS = ['audioProcessing', 'techPrefix', 'techPrefixMinDigits'] as const;
+export const PREFERENCE_KEYS = ['audioProcessing', 'techPrefix', 'techPrefixMinDigits', 'maxLines'] as const;
 
 const AUDIO_KEYS = ['noiseSuppression', 'echoCancellation', 'autoGainControl', 'voiceIsolation'] as const;
 
@@ -370,6 +370,8 @@ export function pickPreferences(patch: unknown): SoftphoneConfigInput {
   if (typeof patch.techPrefix === 'string' && /^[0-9*#+]{0,8}$/.test(patch.techPrefix)) out.techPrefix = patch.techPrefix;
   const min = patch.techPrefixMinDigits;
   if (typeof min === 'number' && Number.isInteger(min) && min >= 0 && min <= 32) out.techPrefixMinDigits = min;
+  const lines = patch.maxLines;
+  if (typeof lines === 'number' && Number.isInteger(lines) && lines >= 1 && lines <= 8) out.maxLines = lines;
   return out as SoftphoneConfigInput;
 }
 

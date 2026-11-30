@@ -10,6 +10,11 @@
  *   pick up, or opens it with a deep link (`?sipkitPush=answer&sipkitPushCall=…`)
  *   that the softphone matches to the INVITE once it has registered.
  * - Decline: tells the push service, so the PBX stops waiting for the agent.
+ * - Call notifications shown by the page (core `browserNotificationsPlugin`,
+ *   `data.sipkit === 'incoming-call'`): Answer focuses the tab that showed it and
+ *   posts `{ type: 'sipkit:incoming-call-action', action, callId, instance }`;
+ *   Decline posts without focusing; a plain click focuses and posts 'open'.
+ *   With no tab left, Answer / click open the app.
  *
  * Self-contained on purpose (no imports): it runs in the worker scope, not the
  * page. The protocol constants mirror packages/core/src/push/deep-link.ts and
@@ -58,7 +63,9 @@ interface NotificationLike {
 }
 interface WindowClientLike {
   url: string;
+  id?: string;
   focused?: boolean;
+  visibilityState?: string;
   focus(): Promise<WindowClientLike>;
   postMessage(message: unknown): void;
 }
@@ -107,6 +114,18 @@ export const LAUNCH_PARAMS = { action: 'sipkitPush', callId: 'sipkitPushCall', c
 export const LAUNCH_MESSAGE = 'sipkit-push-launch';
 export const CONFIG_MESSAGE = 'sipkit-push-config';
 export const NOTIFICATION_TAG = 'sipkit-call-';
+/** Mirrors core INCOMING_CALL_ACTION_MESSAGE / INCOMING_CALL_NOTIFICATION_KIND (browser-notifications plugin). */
+export const CALL_ACTION_MESSAGE = 'sipkit:incoming-call-action';
+export const CALL_NOTIFICATION_KIND = 'incoming-call';
+
+/** `notification.data` of a call notification shown by the page (core browserNotificationsPlugin). */
+interface PageCallNotification {
+  sipkit: typeof CALL_NOTIFICATION_KIND;
+  callId: string;
+  instance?: string;
+  url?: string;
+  clientId?: string;
+}
 
 const DEFAULT_LABELS: PushLabels = {
   title: 'Incoming call',
@@ -141,6 +160,11 @@ function isIncoming(p: unknown): p is IncomingCallPush {
   return Boolean(x && x.v === 1 && x.type === 'incoming-call' && typeof x.callId === 'string');
 }
 
+function isPageCall(d: unknown): d is PageCallNotification {
+  const x = d as Partial<PageCallNotification> | null;
+  return Boolean(x && typeof x === 'object' && x.sipkit === CALL_NOTIFICATION_KIND && typeof x.callId === 'string');
+}
+
 function isCancelled(p: unknown): p is CallCancelledPush {
   const x = p as Partial<CallCancelledPush> | null;
   return Boolean(x && x.v === 1 && x.type === 'call-cancelled' && typeof x.callId === 'string');
@@ -164,6 +188,17 @@ function samePage(a: string, b: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The tab that showed a page notification: by client id, then URL, then the focused / a visible tab. */
+function pickClient(windows: WindowClientLike[], data: PageCallNotification): WindowClientLike {
+  const byId = data.clientId ? windows.find((c) => c.id === data.clientId) : undefined;
+  if (byId) return byId;
+  const rank = (list: WindowClientLike[]) =>
+    list.find((c) => c.focused) ?? list.find((c) => c.visibilityState === 'visible') ?? list[0];
+  const exact = data.url ? windows.filter((c) => c.url === data.url) : [];
+  const same = data.url ? windows.filter((c) => samePage(c.url, data.url!)) : [];
+  return rank(exact) ?? rank(same) ?? rank(windows)!;
 }
 
 // ------------------------------------------------------------- worker
@@ -227,9 +262,35 @@ export function installPushWorker(scope: PushWorkerScope, now: () => number = Da
     });
   }
 
+  /** A notification the page showed for a ringing call: hand the click back to that page. */
+  async function handlePageCall(data: PageCallNotification, action: string): Promise<void> {
+    const kind = action === 'answer' ? 'answer' : action === 'decline' ? 'decline' : 'open';
+    const message = {
+      type: CALL_ACTION_MESSAGE,
+      action: kind,
+      callId: data.callId,
+      ...(typeof data.instance === 'string' ? { instance: data.instance } : {}),
+    };
+    const windows = await scope.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (windows.length === 0) {
+      // The tab is gone (and its call with it): open the softphone so the user sees what happened.
+      if (kind === 'decline') return;
+      const s = await settings();
+      await scope.clients.openWindow(str(data.url, 2000) ?? s.appUrl ?? scope.registration.scope);
+      return;
+    }
+    if (kind !== 'decline') {
+      const target = pickClient(windows, data);
+      await target.focus().catch(() => target);
+    }
+    // Every tab gets it; only the instance that showed the notification acts (core checks `instance`).
+    for (const c of windows) c.postMessage(message);
+  }
+
   async function handleClick(notification: NotificationLike, action: string): Promise<void> {
     notification.close();
     const data = notification.data;
+    if (isPageCall(data)) return handlePageCall(data, action);
     if (!isIncoming(data)) return;
     const s = await settings();
     if (action === 'decline') {

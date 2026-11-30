@@ -66,6 +66,9 @@ function Popup() {
             persistHistory={false}
             // The mic belongs to the extension, not this popup: permission is granted on the Options page.
             microphoneHelp={{ blocked: msg('popupMicBlocked'), onAllow: () => void chrome.runtime.openOptionsPage() }}
+            // Chrome closes the popup (and any window it opened) on the first click elsewhere,
+            // so no floating call window here; attached pages still get it.
+            pictureInPicture={false}
           />
         </div>
       )}

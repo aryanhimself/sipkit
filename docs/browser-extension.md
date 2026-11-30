@@ -165,8 +165,8 @@ pages is `script-src 'self'`.
   and its "Fix microphone access" / "Allow microphone" buttons open Options
   (`<Softphone microphoneHelp>`).
 - **Noise and echo** ([audio.md](audio.md)): the switches in the widget's Settings → Audio
-  (noise suppression, voice isolation, echo cancellation, automatic volume) and the dial prefix
-  work from the popup and from attached pages. They reach the host as preferences
+  (noise suppression, voice isolation, echo cancellation, automatic volume), the dial prefix and
+  the number of lines work from the popup and from attached pages. They reach the host as preferences
   (`pickPreferences`, no site approval needed), are saved in the extension settings and survive
   restarts. **AI noise removal** (`sipkit-noise`) runs in the host; switch it in Options. Its
   worklet and wasm ship under `noise/`, and the CSP allows `'wasm-unsafe-eval'` for them.

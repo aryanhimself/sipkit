@@ -91,8 +91,8 @@ export const configSchema = z.object({
   earlyMedia: z.boolean().default(true),
   /** Hold (or mute) other lines when a new call starts. */
   autoHoldOtherLines: z.boolean().default(true),
-  /** Max concurrent lines. */
-  maxLines: z.number().int().min(1).max(8).default(2),
+  /** Max concurrent calls (lines). Default 4; a server conference room may use one more. */
+  maxLines: z.number().int().min(1).max(8).default(4),
   /** Seconds before unanswered outgoing call is cancelled. */
   ringTimeout: z.number().int().min(5).default(90),
   /** Extra SIP headers on every INVITE, e.g. ["X-Agent: 42"]. */

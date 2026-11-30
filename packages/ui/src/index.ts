@@ -3,6 +3,8 @@ import './styles.css';
 export { Softphone } from './softphone';
 export type { SoftphoneProps } from './softphone';
 export { MicrophoneAccess, VoiceProcessingSettings, type MicrophoneHelp } from './features/audio-settings';
+export { CallPipProvider, PipCallView, useCallPip, type CallPipState } from './features/pip/call-pip';
+export { CallAlertsSettings } from './features/call-alerts';
 
 // Feature components (compose your own layout inside <SoftphoneProvider>)
 export { StatusBar, RegistrationPill } from './features/status-bar';

@@ -116,6 +116,17 @@ busy, replace the `(dnd)` branch with `VoiceMail(${EXTEN}@default,b)`.
 
 ## ConfBridge conference
 
+### Lines and the participant list
+
+- A local (browser-mixed) conference is made of your own calls, so it holds at most `maxLines`
+  parties (default 4, users pick 1–8 in sipkit-ui **Settings → Calls**). A server room uses one
+  extra line beyond that while the parties move in.
+- sipkit-ui lists every party. The list has a **Show participants (n)** / **Hide participants**
+  button (`aria-expanded`); End / Leave stay visible either way. Settings → Calls →
+  **Conference participants** picks how it starts: **Auto** (default: shown up to 3 parties,
+  hidden above), **Always show**, or **Hidden until I open it**. Saved per account
+  (`sipkit:call-prefs:<username>`), like the line count.
+
 ### Config
 
 ```ts

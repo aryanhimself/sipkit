@@ -95,6 +95,8 @@ describe('protocol', () => {
         password: 'p',
       }),
     ).toEqual({ audioProcessing: { noiseSuppression: false }, techPrefix: '9' });
+    expect(pickPreferences({ maxLines: 6 })).toEqual({ maxLines: 6 });
+    expect(pickPreferences({ maxLines: 9 })).toEqual({});
   });
 
   it('keeps only provisioning keys from updateConfig', () => {

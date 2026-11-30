@@ -17,6 +17,15 @@ import { isFeatureEnabled } from '@/lib/features';
 import { cn } from '@/lib/utils';
 import { PushSettings } from '@/features/push';
 import { MicrophoneAccess, VoiceProcessingSettings } from '@/features/audio-settings';
+import { useCallPip } from '@/features/pip/call-pip';
+import { CallAlertsSettings } from '@/features/call-alerts';
+import {
+  MAX_LINES_CHOICES,
+  saveCallPrefs,
+  useAutoPopOut,
+  useConferenceParticipantsMode,
+  type ConferenceParticipantsMode,
+} from '@/lib/call-prefs';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -108,6 +117,73 @@ function ToggleRow({
       </div>
       <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} />
     </div>
+  );
+}
+
+/** Lines and conference participant list, saved per account. */
+function CallLinesRows({ patch }: { patch: (p: { maxLines?: number }) => void }) {
+  const api = useSoftphone();
+  useSoftphoneSnapshot(); // follow config changes
+  const t = useT();
+  const linesId = useId();
+  const linesDesc = useId();
+  const partsId = useId();
+  const partsDesc = useId();
+  const username = api.config.username;
+  const mode = useConferenceParticipantsMode(username);
+  const autoPopOut = useAutoPopOut(username);
+  const pip = useCallPip();
+  return (
+    <>
+      <CallAlertsSettings />
+      {pip.supported && (
+        <ToggleRow
+          label={t('settings.autoPopOut')}
+          description={t('settings.autoPopOutDescription')}
+          checked={autoPopOut}
+          onCheckedChange={(v) => saveCallPrefs(username, { autoPopOut: v })}
+        />
+      )}
+      <div className="grid gap-1.5">
+        <Label htmlFor={linesId}>{t('settings.maxLines')}</Label>
+        <NativeSelect
+          id={linesId}
+          className="w-32"
+          aria-describedby={linesDesc}
+          value={String(api.config.maxLines)}
+          onChange={(e) => {
+            const maxLines = Number(e.target.value);
+            saveCallPrefs(username, { maxLines });
+            patch({ maxLines });
+          }}
+        >
+          {MAX_LINES_CHOICES.map((n) => (
+            <option key={n} value={n}>
+              {t('settings.maxLinesOption', { count: n })}
+            </option>
+          ))}
+        </NativeSelect>
+        <p id={linesDesc} className="text-xs text-muted-foreground">
+          {t('settings.maxLinesDescription')}
+        </p>
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor={partsId}>{t('settings.conferenceParticipants')}</Label>
+        <NativeSelect
+          id={partsId}
+          aria-describedby={partsDesc}
+          value={mode}
+          onChange={(e) => saveCallPrefs(username, { conferenceParticipants: e.target.value as ConferenceParticipantsMode })}
+        >
+          <option value="auto">{t('settings.conferenceParticipants.auto')}</option>
+          <option value="always">{t('settings.conferenceParticipants.always')}</option>
+          <option value="collapsed">{t('settings.conferenceParticipants.collapsed')}</option>
+        </NativeSelect>
+        <p id={partsDesc} className="text-xs text-muted-foreground">
+          {t('settings.conferenceParticipantsDescription')}
+        </p>
+      </div>
+    </>
   );
 }
 
@@ -293,6 +369,7 @@ export function Settings({ className }: { className?: string }) {
               onCheckedChange={(v) => void Promise.resolve(api.setDnd(v)).catch(() => undefined)}
             />
           )}
+          <CallLinesRows patch={patch} />
           <PushSettings />
         </Section>
         <Separator />

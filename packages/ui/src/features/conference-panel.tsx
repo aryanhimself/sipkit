@@ -1,4 +1,6 @@
+import { useId, useState } from 'react';
 import {
+  ChevronDownIcon,
   PhoneOffIcon,
   SplitIcon,
   UserMinusIcon,
@@ -13,6 +15,7 @@ import { useI18n, useT, type Translate } from '@/i18n/context';
 import { callTitle } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useContactLookup } from './contacts';
+import { AUTO_COLLAPSE_ABOVE, useConferenceParticipantsMode } from '@/lib/call-prefs';
 
 /** Conference members (calls in the local mix that are still live). */
 export function useConferenceCalls(): Call[] {
@@ -42,9 +45,17 @@ export function ConferencePanel({ className }: { className?: string }) {
   const api = useSoftphone();
   const conference = useConference();
   const t = useT();
-  if (!conference) return null;
+  const listId = useId();
+  const mode = useConferenceParticipantsMode(api.config.username);
+  // null = follow the setting; a click during the conference overrides it until the conference ends.
+  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  if (!conference) {
+    if (userOpen !== null) setUserOpen(null);
+    return null;
+  }
   const { capabilities, parties } = conference;
   const members = conference.calls;
+  const open = userOpen ?? (mode === 'always' || (mode === 'auto' && parties.length <= AUTO_COLLAPSE_ABOVE));
   return (
     <section
       aria-label={t('conference.region')}
@@ -59,8 +70,23 @@ export function ConferencePanel({ className }: { className?: string }) {
             {t('conference.room', { room: conference.room })}
           </span>
         )}
+        {parties.length > 0 && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="-my-1 h-7 gap-1 px-2 text-xs"
+            data-testid="conference-toggle"
+            aria-expanded={open}
+            aria-controls={listId}
+            onClick={() => setUserOpen(!open)}
+          >
+            {open ? t('conference.hideParticipants') : t('conference.showParticipants', { count: parties.length })}
+            <ChevronDownIcon aria-hidden className={cn('size-3.5 transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
+          </Button>
+        )}
       </header>
-      <ul aria-label={t('conference.parties')} className="divide-y">
+      <ul id={listId} hidden={!open} aria-label={t('conference.parties')} className="divide-y" data-testid="conference-parties">
         {parties.map((party) =>
           party.call ? (
             <ConferenceParty key={party.id} call={party.call} capabilities={capabilities} />

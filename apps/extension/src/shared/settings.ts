@@ -44,6 +44,7 @@ export interface Preferences {
   audioProcessing?: { noiseSuppression?: boolean; echoCancellation?: boolean; autoGainControl?: boolean; voiceIsolation?: boolean };
   techPrefix?: string;
   techPrefixMinDigits?: number;
+  maxLines?: number;
 }
 
 export interface Secrets {

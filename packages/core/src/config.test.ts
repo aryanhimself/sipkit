@@ -6,7 +6,7 @@ describe('resolveConfig', () => {
     const cfg = resolveConfig();
     expect(cfg).toMatchObject({
       transportMode: 'webrtc',
-      maxLines: 2,
+      maxLines: 4,
       dtmfMode: 'auto',
       registerExpires: 300,
       autoRegister: true,

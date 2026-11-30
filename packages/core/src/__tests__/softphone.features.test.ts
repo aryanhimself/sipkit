@@ -4,14 +4,21 @@ import type { ConferenceMixer } from '../media/conference-mixer';
 import type { Call } from '../types';
 import { callByEngineIncoming } from './helpers';
 
-async function connectedCall(number = '1002') {
-  const ctx = await createTestSoftphone();
+async function connectedCall(number = '1002', config: Parameters<typeof createTestSoftphone>[0] = {}) {
+  const ctx = await createTestSoftphone(config);
   const call = await ctx.softphone.call(number);
   ctx.engine.simulateRemoteAnswer(call.id);
   return { ...ctx, call };
 }
 
 describe('multi-line', () => {
+  it('defaults to 4 lines', async () => {
+    const { softphone } = await createTestSoftphone();
+    expect(softphone.config.maxLines).toBe(4);
+    for (const n of ['1', '2', '3', '4']) await softphone.call(n);
+    await expect(softphone.call('5')).rejects.toMatchObject({ code: 'MAX_LINES' });
+  });
+
   it('allocates the lowest free line and enforces maxLines', async () => {
     const { softphone, engine } = await createTestSoftphone({ config: { maxLines: 3 } });
     const a = await softphone.call('1');
@@ -26,7 +33,7 @@ describe('multi-line', () => {
   });
 
   it('auto-holds other connected lines when dialing or answering', async () => {
-    const { softphone, engine, call } = await connectedCall();
+    const { softphone, engine, call } = await connectedCall('1002', { config: { maxLines: 2 } });
     const second = await softphone.call('1003');
     expect(engine.commandsFor('setHold')).toEqual([[call.id, true]]);
     expect(softphone.getCall(call.id)).toMatchObject({ state: 'held', hold: 'local' });
@@ -167,7 +174,7 @@ describe('transfers', () => {
   });
 
   it('attended transfer validates input and line availability', async () => {
-    const { softphone, call } = await connectedCall();
+    const { softphone, call } = await connectedCall('1002', { config: { maxLines: 2 } });
     await expect(softphone.completeAttendedTransfer(call.id, call.id)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     await expect(softphone.completeAttendedTransfer(call.id, 'x')).rejects.toMatchObject({ code: 'CALL_NOT_FOUND' });
     await softphone.call('1003');

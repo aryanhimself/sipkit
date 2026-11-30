@@ -4,9 +4,16 @@ import { createMemoryStorage } from '../storage';
 import { callHistoryPlugin, type CallHistoryApi } from './call-history';
 import { contactsPlugin, type ContactsApi } from './contacts';
 import { ringtonePlugin, type RingtoneApi } from './ringtone';
-import { browserNotificationsPlugin, type BrowserNotificationsApi } from './browser-notifications';
+import {
+  browserNotificationsPlugin,
+  INCOMING_CALL_ACTION_MESSAGE,
+  type BrowserNotificationsApi,
+  type IncomingCallNotificationData,
+  type NotificationRegistrationLike,
+  type NotificationWorkerContainerLike,
+} from './browser-notifications';
 import { ToneLoopPlayer, UrlLoopPlayer, type LoopPlayer } from './tone-player';
-import { callByEngineIncoming } from '../__tests__/helpers';
+import { callByEngineIncoming, flush } from '../__tests__/helpers';
 
 describe('callHistoryPlugin', () => {
   it('persists CDRs newest-first, capped, and survives restarts', async () => {
@@ -212,5 +219,250 @@ describe('browserNotificationsPlugin', () => {
     expect(api.supported).toBe(true);
     expect(api.permission).toBe('default');
     expect(await api.requestPermission()).toBe('granted');
+  });
+});
+
+describe('browserNotificationsPlugin with a service worker', () => {
+  function fakeNotificationCtor(maxActions?: number) {
+    const plain: Array<{ title: string; closed: boolean }> = [];
+    class FakeNotification {
+      static permission: NotificationPermission = 'granted';
+      static maxActions = maxActions;
+      static requestPermission = vi.fn(async () => 'granted' as NotificationPermission);
+      closed = false;
+      onclick: null | (() => void) = null;
+      constructor(public title: string) {
+        plain.push(this);
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+    return { Impl: FakeNotification as unknown as typeof Notification, plain };
+  }
+
+  function fakeWorker() {
+    const shown: Array<{ title: string; options: NotificationOptions & Record<string, unknown>; closed: boolean }> = [];
+    const registration: NotificationRegistrationLike = {
+      active: {},
+      showNotification: async (title, options) => void shown.push({ title, options: options as never, closed: false }),
+      getNotifications: async (filter) =>
+        shown
+          .filter((n) => !n.closed && (!filter?.tag || n.options.tag === filter.tag))
+          .map((n) => ({ tag: String(n.options.tag), close: () => void (n.closed = true) })),
+    };
+    const listeners = new Set<(e: { data: unknown }) => void>();
+    const container: NotificationWorkerContainerLike = {
+      getRegistration: vi.fn(async () => registration),
+      register: vi.fn(async () => registration),
+      addEventListener: (_t, l) => void listeners.add(l),
+      removeEventListener: (_t, l) => void listeners.delete(l),
+      startMessages: vi.fn(),
+    };
+    /** What the service worker posts back on a click (packages/ui/src/push/service-worker.ts). */
+    const click = (action: 'answer' | 'decline' | 'open', index = shown.length - 1) => {
+      const data = shown[index]!.options.data as IncomingCallNotificationData;
+      for (const l of listeners) l({ data: { type: INCOMING_CALL_ACTION_MESSAGE, action, callId: data.callId, instance: data.instance } });
+    };
+    return { registration, container, shown, listeners, click };
+  }
+
+  async function setup(opts: { focused?: boolean; hidden?: boolean; maxActions?: number; worker?: boolean } = {}) {
+    const n = fakeNotificationCtor(opts.maxActions);
+    const w = fakeWorker();
+    const focus = vi.fn();
+    const state = { focused: opts.focused ?? false, hidden: opts.hidden ?? false };
+    const t = await createTestSoftphone({
+      plugins: [
+        browserNotificationsPlugin({
+          NotificationImpl: n.Impl,
+          isPageHidden: () => state.hidden,
+          hasFocus: () => state.focused,
+          serviceWorkerContainer: opts.worker === false ? null : w.container,
+          focusWindow: focus,
+          labels: { answer: 'Pick up', decline: 'Not now' },
+        }),
+      ],
+    });
+    const api = t.softphone.plugin<BrowserNotificationsApi>('browser-notifications')!;
+    await api.ready();
+    return { ...t, ...n, ...w, focus, state, api };
+  }
+
+  it('shows Answer / Decline when the window has no focus, nothing when focused (default)', async () => {
+    const s = await setup({ focused: true });
+    s.engine.simulateIncomingCall({ remoteNumber: '2000' });
+    await flush();
+    expect(s.shown).toHaveLength(0);
+
+    s.state.focused = false;
+    const id = s.engine.simulateIncomingCall({ remoteNumber: '2001', remoteDisplayName: 'Ann' });
+    await flush();
+    const call = callByEngineIncoming(s.softphone, id);
+    expect(s.shown).toHaveLength(1);
+    expect(s.shown[0]).toMatchObject({
+      title: 'Incoming call',
+      options: {
+        body: 'Ann (2001)',
+        tag: `sipkit-ring-${call.id}`,
+        requireInteraction: true,
+        renotify: true,
+        silent: false,
+        actions: [
+          { action: 'answer', title: 'Pick up' },
+          { action: 'decline', title: 'Not now' },
+        ],
+        data: { sipkit: 'incoming-call', callId: call.id },
+      },
+    });
+    expect(s.plain).toHaveLength(0);
+    expect(s.container.startMessages).toHaveBeenCalled();
+  });
+
+  it("supports when: 'hidden' and the legacy onlyWhenHidden flag", async () => {
+    const n = fakeNotificationCtor();
+    const t = await createTestSoftphone({
+      plugins: [browserNotificationsPlugin({ NotificationImpl: n.Impl, onlyWhenHidden: false, hasFocus: () => true, isPageHidden: () => false, serviceWorkerContainer: null })],
+    });
+    t.engine.simulateIncomingCall();
+    expect(n.plain).toHaveLength(1);
+
+    const m = fakeNotificationCtor();
+    const u = await createTestSoftphone({
+      plugins: [browserNotificationsPlugin({ NotificationImpl: m.Impl, when: 'hidden', hasFocus: () => false, isPageHidden: () => false, serviceWorkerContainer: null })],
+    });
+    u.engine.simulateIncomingCall();
+    expect(m.plain).toHaveLength(0);
+  });
+
+  it('Answer from the worker answers the call and focuses the window', async () => {
+    const s = await setup();
+    const id = s.engine.simulateIncomingCall();
+    await flush();
+    const call = callByEngineIncoming(s.softphone, id);
+    s.click('answer');
+    await flush();
+    expect(s.focus).toHaveBeenCalled();
+    expect(s.softphone.getCall(call.id)?.state).toBe('connected');
+    expect(s.shown[0]!.closed).toBe(true);
+  });
+
+  it('Decline from the worker rejects with 486 without focusing', async () => {
+    const s = await setup();
+    const id = s.engine.simulateIncomingCall();
+    await flush();
+    const call = callByEngineIncoming(s.softphone, id);
+    const reject = vi.spyOn(s.softphone, 'reject');
+    s.click('decline');
+    await flush();
+    expect(reject).toHaveBeenCalledWith(call.id, 486);
+    expect(s.focus).not.toHaveBeenCalled();
+    expect(s.softphone.getCall(call.id)).toBeUndefined();
+  });
+
+  it('ignores stale, unknown and foreign actions', async () => {
+    const s = await setup();
+    const id = s.engine.simulateIncomingCall();
+    await flush();
+    const call = callByEngineIncoming(s.softphone, id);
+    const answer = vi.spyOn(s.softphone, 'answer');
+    for (const l of s.listeners) {
+      l({ data: { type: INCOMING_CALL_ACTION_MESSAGE, action: 'answer', callId: 'nope' } });
+      l({ data: { type: INCOMING_CALL_ACTION_MESSAGE, action: 'answer', callId: call.id, instance: 'other-tab' } });
+      l({ data: { type: 'something-else', action: 'answer', callId: call.id } });
+    }
+    expect(answer).not.toHaveBeenCalled();
+    s.engine.simulateRemoteHangup(id);
+    s.click('answer');
+    await flush();
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  it('closes the notification when the call is answered elsewhere, ends, or on dispose', async () => {
+    const s = await setup();
+    const a = s.engine.simulateIncomingCall();
+    await flush();
+    await s.softphone.answer(callByEngineIncoming(s.softphone, a).id); // e.g. answered in the app UI
+    await flush();
+    expect(s.shown[0]!.closed).toBe(true);
+
+    const b = s.engine.simulateIncomingCall();
+    await flush();
+    expect(s.shown[1]!.closed).toBe(false);
+    s.engine.simulateRemoteHangup(b);
+    await flush();
+    expect(s.shown[1]!.closed).toBe(true);
+
+    s.engine.simulateIncomingCall();
+    await flush();
+    await s.softphone.destroy();
+    await flush();
+    expect(s.shown[2]!.closed).toBe(true);
+    expect(s.listeners.size).toBe(0);
+  });
+
+  it('falls back to a plain notification without a worker', async () => {
+    const s = await setup({ worker: false });
+    s.engine.simulateIncomingCall();
+    expect(s.plain).toHaveLength(1);
+    expect(s.api.actionsSupported).toBe(false);
+  });
+
+  it('falls back when the container has no registration, and registers serviceWorkerUrl only when asked', async () => {
+    const n = fakeNotificationCtor();
+    const w = fakeWorker();
+    w.container.getRegistration = vi.fn(async () => undefined);
+    const t = await createTestSoftphone({
+      plugins: [browserNotificationsPlugin({ NotificationImpl: n.Impl, hasFocus: () => false, serviceWorkerContainer: w.container })],
+    });
+    const api = t.softphone.plugin<BrowserNotificationsApi>('browser-notifications')!;
+    await api.ready();
+    t.engine.simulateIncomingCall();
+    await flush();
+    expect(n.plain).toHaveLength(1);
+    expect(w.container.register).not.toHaveBeenCalled();
+
+    const u = await createTestSoftphone({
+      plugins: [
+        browserNotificationsPlugin({
+          NotificationImpl: n.Impl,
+          hasFocus: () => false,
+          serviceWorkerContainer: w.container,
+          serviceWorkerUrl: '/sipkit-push-sw.js',
+          serviceWorkerScope: '/',
+        }),
+      ],
+    });
+    await u.softphone.plugin<BrowserNotificationsApi>('browser-notifications')!.ready();
+    expect(w.container.register).toHaveBeenCalledWith('/sipkit-push-sw.js', { scope: '/' });
+    expect(u.softphone.plugin<BrowserNotificationsApi>('browser-notifications')!.actionsSupported).toBe(true);
+  });
+
+  it('actionsSupported needs a worker and maxActions > 0', async () => {
+    expect((await setup()).api.actionsSupported).toBe(true);
+    expect((await setup({ maxActions: 2 })).api.actionsSupported).toBe(true);
+    expect((await setup({ maxActions: 0 })).api.actionsSupported).toBe(false);
+    expect((await setup({ worker: false })).api.actionsSupported).toBe(false);
+  });
+
+  it('test() shows a sample notification even when focused', async () => {
+    const s = await setup({ focused: true });
+    expect(await s.api.test({ body: 'This is how calls will look' })).toBe(true);
+    expect(s.shown[0]).toMatchObject({
+      title: 'Incoming call',
+      options: { body: 'This is how calls will look', data: { callId: 'sipkit-test', test: true } },
+    });
+    s.click('answer'); // nothing to answer: ignored
+    s.click('open');
+    expect(s.focus).toHaveBeenCalledTimes(1);
+
+    const p = await setup({ worker: false });
+    expect(await p.api.test()).toBe(true);
+    expect(p.plain[0]!.title).toBe('Incoming call');
+
+    const n = fakeNotificationCtor();
+    (n.Impl as unknown as { permission: string }).permission = 'denied';
+    const d = await createTestSoftphone({ plugins: [browserNotificationsPlugin({ NotificationImpl: n.Impl, serviceWorkerContainer: null })] });
+    expect(await d.softphone.plugin<BrowserNotificationsApi>('browser-notifications')!.test()).toBe(false);
   });
 });

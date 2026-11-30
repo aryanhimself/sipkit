@@ -10,6 +10,7 @@ import {
   PhoneForwardedIcon,
   PhoneIcon,
   PhoneOffIcon,
+  PictureInPicture2Icon,
   PlayIcon,
   RefreshCwIcon,
   UserPlusIcon,
@@ -32,6 +33,7 @@ import { Dialpad } from './dialpad';
 import { NumberDialog } from './number-dialog';
 import { TransferDialog } from './transfer-dialog';
 import { CallVideoView, useCameraToggle } from './video';
+import { useCallPip } from './pip/call-pip';
 
 /** Status line under the caller ("Ringing…", "On hold · 0:42"). `t` defaults to English. */
 export function callStatusText(call: Call, timer: string, conferenceSize = 0, t: Translate = defaultI18n.t): string {
@@ -74,6 +76,7 @@ export function CallScreen({ call, className }: CallScreenProps) {
   const keypadButtonRef = useRef<HTMLButtonElement>(null);
   const keypadWasOpen = useRef(false);
   const camera = useCameraToggle(call);
+  const pip = useCallPip();
 
   // Keep keyboard focus inside the widget when the call screen replaces the dialpad
   // (so Esc hangs up / digits send DTMF right away).
@@ -169,11 +172,26 @@ export function CallScreen({ call, className }: CallScreenProps) {
         <Badge variant="secondary" className="absolute top-3 start-3 bg-background/70">
           {t('call.line', { line: call.line })}
         </Badge>
-        {call.muted && (
-          <Badge variant="destructive" className="absolute top-3 end-3">
-            <MicOffIcon aria-hidden /> {t('call.muted')}
-          </Badge>
-        )}
+        <div className="absolute top-2.5 end-2.5 flex items-center gap-1.5">
+          {call.muted && (
+            <Badge variant="destructive">
+              <MicOffIcon aria-hidden /> {t('call.muted')}
+            </Badge>
+          )}
+          {pip.supported && !pip.open && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className="size-7 bg-background/70"
+              data-testid="pip-pop-out"
+              aria-label={t('pip.popOut')}
+              title={t('pip.popOutTitle')}
+              onClick={pip.popOut}
+            >
+              <PictureInPicture2Icon aria-hidden />
+            </Button>
+          )}
+        </div>
         {!(camera.visible && call.hasVideo && !call.inConference) && (
           <CallAvatar name={title} conference={inConferenceView} ringing={!connected} />
         )}

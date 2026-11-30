@@ -197,7 +197,8 @@ function createReal(config: SoftphoneConfigInput): SoftphoneApi {
       callHistoryPlugin(),
       contactsPlugin({ initial: DEMO_CONTACTS }),
       ringtonePlugin(),
-      browserNotificationsPlugin(),
+      // Call alerts with Answer / Decline: the push service worker handles the buttons.
+      browserNotificationsPlugin({ serviceWorkerUrl: '/sipkit-push-sw.js' }),
       // AI noise removal (sipkit-noise); off by default, switch it on in Settings → Audio.
       noiseSuppression({ enabled: false }),
     ],

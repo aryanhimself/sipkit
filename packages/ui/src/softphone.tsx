@@ -41,6 +41,8 @@ import type {
 import { createHistoryStore, type HistoryStore } from '@/history-store';
 import { applySavedDialPrefs } from '@/lib/dial-prefs';
 import { applySavedAudioPrefs } from '@/lib/audio-prefs';
+import { applySavedCallPrefs, useAutoPopOut } from '@/lib/call-prefs';
+import { CallPipProvider } from '@/features/pip/call-pip';
 import { MicrophoneAccess, MicrophoneHelpContext, type MicrophoneHelp } from '@/features/audio-settings';
 import { createI18n, I18nContext } from '@/i18n/context';
 import type { Messages } from '@/i18n/en';
@@ -119,6 +121,12 @@ export interface SoftphoneProps {
    * the in-page permission prompt behind "Allow microphone" (e.g. open the extension options).
    */
   microphoneHelp?: MicrophoneHelp;
+  /**
+   * Floating call window (Document Picture-in-Picture, Chrome / Edge): a Pop out button on the
+   * call screen, and it opens by itself when the user switches tabs during a call (users can turn
+   * that off in Settings → Calls). Default true.
+   */
+  pictureInPicture?: boolean;
   className?: string;
   style?: CSSProperties;
 }
@@ -194,6 +202,7 @@ function SoftphoneView({
   showLogin = true,
   persistHistory = true,
   microphoneHelp,
+  pictureInPicture = true,
   className,
   style,
 }: Omit<SoftphoneProps, 'softphone'>) {
@@ -237,6 +246,7 @@ function SoftphoneView({
   useEffect(() => {
     applySavedDialPrefs(api)
       .then(() => applySavedAudioPrefs(api))
+      .then(() => applySavedCallPrefs(api))
       .catch(() => undefined);
   }, [api, cfg.username]);
 
@@ -471,6 +481,7 @@ function SoftphoneView({
     [brandColor, themeTokens],
   );
   const rootStyle: CSSProperties = { ...(themeVars as CSSProperties), ...style };
+  const autoPopOut = useAutoPopOut(cfg.username);
 
   return (
     <I18nContext.Provider value={i18n}>
@@ -498,6 +509,14 @@ function SoftphoneView({
           >
             <AnnouncerProvider>
             <MicrophoneHelpContext.Provider value={microphoneHelp}>
+            <CallPipProvider
+              enabled={pictureInPicture}
+              autoPopOut={autoPopOut}
+              rootRef={rootRef}
+              theme={resolvedTheme}
+              style={themeVars as CSSProperties}
+              title={cfg.brandName}
+            >
             <CallAnnouncer onFailure={setFailure} />
             <StatusBar actions={slots.headerActions?.(ctx)} />
             {!loginView && <PushPrompt />}
@@ -589,6 +608,7 @@ function SoftphoneView({
             {toaster && <SoftphoneToaster theme={resolvedTheme} dir={i18n.dir} />}
             {/* Portal host for dialogs, menus and tooltips (stays inside theme scope / shadow root). */}
             <div ref={portalRef} data-slot="portal-host" />
+            </CallPipProvider>
             </MicrophoneHelpContext.Provider>
             </AnnouncerProvider>
           </div>
