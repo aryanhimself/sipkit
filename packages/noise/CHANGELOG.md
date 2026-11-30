@@ -1,5 +1,11 @@
 # sipkit-noise
 
+## 0.5.0
+
+### Patch Changes
+
+- a6f8f31: Docs: the READMEs now document events in full: every core event, the friendly events, window events and `getPhoneStatus` (sipkit-core); `useSoftphoneEvents` callbacks, `usePhoneStatus` fields and `useCall` for several calls (sipkit-react); the `on…` props and `window-events` attribute (sipkit-ui).
+
 ## 0.4.1
 
 ### Patch Changes

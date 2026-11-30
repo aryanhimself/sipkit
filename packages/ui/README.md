@@ -18,7 +18,7 @@ npm install sipkit-ui sipkit-core sipkit-react react react-dom
 
 `react` and `react-dom` (18 or 19) are peer dependencies. For the web component alone you need no
 install at all: load the self-contained bundle from your own server or a CDN, for example
-`https://cdn.jsdelivr.net/npm/sipkit-ui@0.4.0/dist/sipkit.iife.js` (pin the version).
+`https://cdn.jsdelivr.net/npm/sipkit-ui@0.5.0/dist/sipkit.iife.js` (pin the version).
 
 | Entry | What it is |
 | --- | --- |

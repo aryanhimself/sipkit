@@ -82,7 +82,7 @@ const { call, toggleHold, hangup } = useCall(callId);           // one call of s
 **Web component (any page, one script tag)**
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/sipkit-ui@0.4.0/dist/sipkit.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sipkit-ui@0.5.0/dist/sipkit.iife.js"></script>
 <sipkit-phone ws-url="wss://pbx.example.com:8089/ws" username="1001" brand-name="Acme Phone" window-events></sipkit-phone>
 <script>
   const el = document.querySelector('sipkit-phone');
