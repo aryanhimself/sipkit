@@ -3,6 +3,10 @@
 Ready-made softphone widget for [`sipkit-core`](https://www.npmjs.com/package/sipkit-core):
 React 18/19 + Tailwind CSS v4 + shadcn/ui (Radix). It ships two ways:
 
+[![GitHub stars](https://img.shields.io/github/stars/aryanhimself/sipkit?style=social)](https://github.com/aryanhimself/sipkit)
+
+⭐ **If sipkit is useful to you, please [star it on GitHub](https://github.com/aryanhimself/sipkit).** It helps others find it.
+
 - **React library** (`dist/index.js` + `dist/styles.css` + types). Use it in React hosts.
 - **Web component** `<sipkit-phone>` (`dist/sipkit.iife.js`, React and core bundled in). Use it on any page with a `<script>` tag. It renders inside a Shadow DOM, so host CSS cannot leak in.
 
@@ -14,7 +18,7 @@ npm install sipkit-ui sipkit-core sipkit-react react react-dom
 
 `react` and `react-dom` (18 or 19) are peer dependencies. For the web component alone you need no
 install at all: load the self-contained bundle from your own server or a CDN, for example
-`https://cdn.jsdelivr.net/npm/sipkit-ui@0.1.0/dist/sipkit.iife.js` (pin the version).
+`https://cdn.jsdelivr.net/npm/sipkit-ui@0.4.0/dist/sipkit.iife.js` (pin the version).
 
 | Entry | What it is |
 | --- | --- |
@@ -53,6 +57,10 @@ const phone = createSoftphone({
 | `showLogin` | `true` | Shows the sign-in form while unregistered or after a failed registration. |
 | `persistHistory` | `true` | The built-in history recorder stores calls in localStorage. It is only used when no `call-history` plugin is installed. |
 | `defaultTab`, `onTabChange` | – | Tab ids: `phone`, `history`, `contacts`, `settings`, or an extension tab id. |
+| `onIncomingCall`, `onAnswered`, `onCallEnded`, `onStatusChange`, … | – | Event callbacks, the same as `useSoftphoneEvents` from sipkit-react ([docs](https://github.com/aryanhimself/sipkit/blob/main/docs/events.md)). |
+| `windowEvents` | `false` | Also dispatch every event on `window` (`sipkit:call:incoming`, …). |
+| `pictureInPicture` | `true` | Floating call window (Chrome / Edge): Pop out button, and it opens by itself on tab switch during a call ([docs](https://github.com/aryanhimself/sipkit/blob/main/docs/call-alerts.md)). |
+| `microphoneHelp` | – | `{ blocked, onAllow }` when mic access is granted elsewhere (e.g. a browser extension's options page). |
 
 Config the UI reads:
 
@@ -212,6 +220,11 @@ closed. Serve it from your app's origin (default `/sipkit-push-sw.js`) and set `
 ```sh
 pnpm typecheck && pnpm test && pnpm build   # build = library ESM + IIFE + push service worker
 ```
+
+## Links
+
+- Source, docs and issues: [github.com/aryanhimself/sipkit](https://github.com/aryanhimself/sipkit)
+- ⭐ [Star sipkit on GitHub](https://github.com/aryanhimself/sipkit) if it helps you
 
 ## License
 

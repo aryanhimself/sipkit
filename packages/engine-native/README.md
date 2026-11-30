@@ -5,6 +5,10 @@ A `SoftphoneEngine` for [`sipkit-core`](https://www.npmjs.com/package/sipkit-cor
 running as a sidecar. No WebRTC, no WebSocket, no gateway. It is meant for desktop shells
 (Electron) and Node, where the browser's WebRTC-only transport is not enough.
 
+[![GitHub stars](https://img.shields.io/github/stars/aryanhimself/sipkit?style=social)](https://github.com/aryanhimself/sipkit)
+
+⭐ **If sipkit is useful to you, please [star it on GitHub](https://github.com/aryanhimself/sipkit).** It helps others find it.
+
 ```
 Softphone (sipkit-core) → NativeSipEngine → transport (IPC / stdio / TCP) → BaresipSidecar → baresip → SIP PBX
 ```
@@ -67,6 +71,11 @@ mixing; use server conferences), presence, MWI, chat and video.
 
 The engine passes the same engine contract suite (`sipkit-core/testing`) as the other engines,
 against `FakeSidecarNetwork` and against a real Asterisk.
+
+## Links
+
+- Source, docs and issues: [github.com/aryanhimself/sipkit](https://github.com/aryanhimself/sipkit)
+- ⭐ [Star sipkit on GitHub](https://github.com/aryanhimself/sipkit) if it helps you
 
 ## License
 

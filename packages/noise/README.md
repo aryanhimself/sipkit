@@ -5,6 +5,10 @@ A [`sipkit-core`](https://www.npmjs.com/package/sipkit-core) plugin that removes
 running in the browser. The person you call hears your voice, not your room. Nothing leaves the
 device: the model runs locally in an AudioWorklet.
 
+[![GitHub stars](https://img.shields.io/github/stars/aryanhimself/sipkit?style=social)](https://github.com/aryanhimself/sipkit)
+
+⭐ **If sipkit is useful to you, please [star it on GitHub](https://github.com/aryanhimself/sipkit).** It helps others find it.
+
 ```
 microphone → MediaStreamSource → RNNoise (WebAssembly, AudioWorklet) → MediaStreamDestination → call
 ```
@@ -183,6 +187,11 @@ call tries again.
   the softphone is destroyed.
 - Each call gets its own small graph and model instance, released when the call stops using the
   stream.
+
+## Links
+
+- Source, docs and issues: [github.com/aryanhimself/sipkit](https://github.com/aryanhimself/sipkit)
+- ⭐ [Star sipkit on GitHub](https://github.com/aryanhimself/sipkit) if it helps you
 
 ## License
 

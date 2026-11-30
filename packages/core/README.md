@@ -6,6 +6,10 @@ immutable state snapshot, typed events and a plugin system. No UI and no React: 
 own, with [`sipkit-react`](https://www.npmjs.com/package/sipkit-react) hooks, or with the
 ready-made [`sipkit-ui`](https://www.npmjs.com/package/sipkit-ui) widget.
 
+[![GitHub stars](https://img.shields.io/github/stars/aryanhimself/sipkit?style=social)](https://github.com/aryanhimself/sipkit)
+
+⭐ **If sipkit is useful to you, please [star it on GitHub](https://github.com/aryanhimself/sipkit).** It helps others find it.
+
 ## Install
 
 ```sh
@@ -51,8 +55,15 @@ and the doc comments in `config.ts` (shipped in the type declarations).
 - **Opt-in features:** presence / BLF, MWI and voicemail list, SIP MESSAGE chat, video, call
   quality (MOS) sampling, Web Push for incoming calls, reload-safe calls, one shared instance
   across tabs.
-- **Plugins:** `definePlugin()` with `beforeDial` / `onIncomingCall` hooks and a typed API.
-  Built in: call history, contacts, ringtones.
+- **Plugins:** `definePlugin()` with `beforeDial` / `onIncomingCall` / `processMicrophone` hooks
+  and a typed API. Built in: call history, contacts, ringtones, call alerts (system notifications
+  with Answer / Decline).
+- **For your app:** `getPhoneStatus(api)` (one-word state, calls by state, active call, lines),
+  friendly events (`call:incoming`, `call:answered`, `registered`, `status:changed`, …) and
+  `sipkit:*` window events (`windowEvents: true`).
+- **Audio:** browser noise suppression / echo cancellation / voice isolation (`audioProcessing`,
+  live), `mute.mode` ('silence' | 'stop' | 'release'), microphone permission without repeated prompts.
+  AI noise removal: [`sipkit-noise`](https://www.npmjs.com/package/sipkit-noise).
 - **Engines:** the orchestrator owns all state; engines only do signalling and media. The SIP.js
   engine is the default; [`sipkit-engine-native`](https://www.npmjs.com/package/sipkit-engine-native)
   adds a native (baresip) engine for desktop shells.
@@ -74,8 +85,15 @@ engine.simulateIncomingCall({ remoteNumber: '1002' });
 
 ## Documentation
 
-Architecture, feature guides (presence, chat, video, push, voicemail, resume, theming…) and the
-Asterisk dev setup live in the `docs/` folder of the sipkit repository.
+Architecture, feature guides and the Asterisk dev setup live in the
+[`docs/` folder](https://github.com/aryanhimself/sipkit/tree/main/docs): [events and status](https://github.com/aryanhimself/sipkit/blob/main/docs/events.md),
+[audio](https://github.com/aryanhimself/sipkit/blob/main/docs/audio.md), [call alerts](https://github.com/aryanhimself/sipkit/blob/main/docs/call-alerts.md),
+[dialing](https://github.com/aryanhimself/sipkit/blob/main/docs/dialing.md), presence, chat, video, push, voicemail, resume, theming…
+
+## Links
+
+- Source, docs and issues: [github.com/aryanhimself/sipkit](https://github.com/aryanhimself/sipkit)
+- ⭐ [Star sipkit on GitHub](https://github.com/aryanhimself/sipkit) if it helps you
 
 ## License
 

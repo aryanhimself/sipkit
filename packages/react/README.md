@@ -4,6 +4,10 @@ React bindings for [`sipkit-core`](https://www.npmjs.com/package/sipkit-core), t
 SIP/WebRTC softphone: a provider plus hooks built on `useSyncExternalStore`. Use it to build your
 own phone UI. For a finished widget, see [`sipkit-ui`](https://www.npmjs.com/package/sipkit-ui).
 
+[![GitHub stars](https://img.shields.io/github/stars/aryanhimself/sipkit?style=social)](https://github.com/aryanhimself/sipkit)
+
+⭐ **If sipkit is useful to you, please [star it on GitHub](https://github.com/aryanhimself/sipkit).** It helps others find it.
+
 ## Install
 
 ```sh
@@ -61,7 +65,10 @@ stops it).
 | `useDnd()`, `useVoicemail()`, `useVoicemailList()`, `useVoicemailPlayer()` | DND, MWI, voicemail list and playback |
 | `usePresence()`, `usePresenceOf()`, `useChat()`, `useConversation()` | Presence / BLF and SIP MESSAGE chat |
 | `useConference()`, `useCallQuality()`, `useCallVideo()`, `usePush()` | Conferences, MOS quality, video streams, Web Push |
-| `useSoftphoneEvent(name, handler)`, `usePlugin(id)` | Typed events and plugin APIs |
+| `useSoftphoneEvents({ onIncomingCall, onAnswered, onCallEnded, … })` | Plain callbacks for every call moment; each gets the call and the full status ([docs](https://github.com/aryanhimself/sipkit/blob/main/docs/events.md)) |
+| `usePhoneStatus()` | What the phone is doing now: `state` ('available' \| 'ringing' \| 'on-call' \| …), calls by state, active call, mute, lines |
+| `useCall(id)` | One call and its controls (answer, decline, hold, mute, DTMF, transfer, hang up), for several calls at once |
+| `useSoftphoneEvent(name, handler)`, `usePlugin(id)` | One typed core event, plugin APIs |
 
 ## Testing utilities
 
@@ -76,6 +83,11 @@ const mock = createMockSoftphone({ username: '1001' });
 await mock.start();                 // "registers" in memory
 mock.simulateIncomingCall('1002', 'Jane Doe');
 ```
+
+## Links
+
+- Source, docs and issues: [github.com/aryanhimself/sipkit](https://github.com/aryanhimself/sipkit)
+- ⭐ [Star sipkit on GitHub](https://github.com/aryanhimself/sipkit) if it helps you
 
 ## License
 
