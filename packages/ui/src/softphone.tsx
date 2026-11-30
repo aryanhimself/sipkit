@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { HistoryIcon, LayoutGridIcon, MessagesSquareIcon, PhoneIcon, SettingsIcon, UsersIcon, VoicemailIcon } from 'lucide-react';
-import { isVoicemailListEnabled } from 'sipkit-core';
+import { bridgeEventsToWindow, isVoicemailListEnabled } from 'sipkit-core';
 import { Direction } from 'radix-ui';
 import type { Call, SoftphoneApi } from 'sipkit-core';
 import {
@@ -19,7 +19,9 @@ import {
   isLiveCall,
   useSoftphone,
   useSoftphoneEvent,
+  useSoftphoneEvents,
   useSoftphoneSnapshot,
+  type SoftphoneEventHandlers,
 } from 'sipkit-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -40,7 +42,7 @@ import type {
 } from '@/extensions';
 import { createHistoryStore, type HistoryStore } from '@/history-store';
 import { applySavedDialPrefs } from '@/lib/dial-prefs';
-import { applySavedAudioPrefs } from '@/lib/audio-prefs';
+import { applySavedAudioPrefs, applySavedMuteMode } from '@/lib/audio-prefs';
 import { applySavedCallPrefs, useAutoPopOut } from '@/lib/call-prefs';
 import { CallPipProvider } from '@/features/pip/call-pip';
 import { MicrophoneAccess, MicrophoneHelpContext, type MicrophoneHelp } from '@/features/audio-settings';
@@ -69,7 +71,11 @@ import { SoftphoneToaster } from '@/features/toaster';
 import { VoicemailPanel, VoicemailTabBadge } from '@/features/voicemail/voicemail-panel';
 import { PushPrompt } from '@/features/push';
 
-export interface SoftphoneProps {
+/**
+ * `on…` callbacks (`onIncomingCall`, `onAnswered`, `onCallEnded`, `onStatusChange`, …) are
+ * the same as `useSoftphoneEvents` from sipkit-react.
+ */
+export interface SoftphoneProps extends SoftphoneEventHandlers {
   /** Softphone instance. Omit when rendering inside a <SoftphoneProvider>. */
   softphone?: SoftphoneApi;
   /** 'compact' (320–420px widget, default) or 'full' (fills its container, multi-column). */
@@ -127,6 +133,12 @@ export interface SoftphoneProps {
    * that off in Settings → Calls). Default true.
    */
   pictureInPicture?: boolean;
+  /**
+   * Dispatch every softphone event on `window` as a `CustomEvent` (`sipkit:call:incoming`,
+   * `sipkit:call:answered`, `sipkit:registered`, …) for UI outside the widget. Works with any
+   * softphone (local, shared, extension, mock). Same as core config `windowEvents`. Default false.
+   */
+  windowEvents?: boolean;
   className?: string;
   style?: CSSProperties;
 }
@@ -139,14 +151,19 @@ export interface SoftphoneProps {
  * ```
  */
 export function Softphone({ softphone, ...props }: SoftphoneProps) {
-  if (softphone) {
-    return (
-      <SoftphoneProvider softphone={softphone}>
-        <SoftphoneView {...props} />
-      </SoftphoneProvider>
-    );
-  }
-  return <SoftphoneView {...props} />;
+  const view = (
+    <>
+      <SoftphoneEventBridge handlers={props} />
+      <SoftphoneView {...props} />
+    </>
+  );
+  return softphone ? <SoftphoneProvider softphone={softphone}>{view}</SoftphoneProvider> : view;
+}
+
+/** Runs the `on…` callbacks of <Softphone>. */
+function SoftphoneEventBridge({ handlers }: { handlers: SoftphoneEventHandlers }) {
+  useSoftphoneEvents(handlers);
+  return null;
 }
 
 const EMPTY_CONTACTS: Contact[] = [];
@@ -203,6 +220,7 @@ function SoftphoneView({
   persistHistory = true,
   microphoneHelp,
   pictureInPicture = true,
+  windowEvents = false,
   className,
   style,
 }: Omit<SoftphoneProps, 'softphone'>) {
@@ -242,11 +260,15 @@ function SoftphoneView({
     return () => store.dispose();
   }, [api, historyKey]);
 
+  // ---- window events (sipkit:* CustomEvents on window) ----------------------------
+  useEffect(() => (windowEvents ? bridgeEventsToWindow(api) : undefined), [api, windowEvents]);
+
   // ---- saved dialing preferences (Settings → Dialing) -----------------------
   useEffect(() => {
     applySavedDialPrefs(api)
       .then(() => applySavedAudioPrefs(api))
       .then(() => applySavedCallPrefs(api))
+      .then(() => applySavedMuteMode(api))
       .catch(() => undefined);
   }, [api, cfg.username]);
 

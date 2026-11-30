@@ -173,7 +173,8 @@ export class QualityTracker {
     this.prev = stats;
   }
 
-  push(stats: EngineCallStats): CallQuality {
+  /** `options.muted`: the call is muted, so sending nothing is expected (mute modes 'stop' / 'release'). */
+  push(stats: EngineCallStats, options: { muted?: boolean } = {}): CallQuality {
     const prev = this.prev;
     this.prev = stats;
     const dt = prev ? stats.timestamp - prev.timestamp : 0;
@@ -220,7 +221,7 @@ export class QualityTracker {
     // With no audio stats at all we can't tell, so only judge once a stream exists.
     const measured = (!prev || dt > 0) && Boolean(stats.inbound || stats.outbound);
     const noReceive = measured && counterDelta(stats.inbound?.packetsReceived ?? 0, prev?.inbound?.packetsReceived) === 0;
-    const noSend = measured && counterDelta(stats.outbound?.packetsSent ?? 0, prev?.outbound?.packetsSent) === 0;
+    const noSend = !options.muted && measured && counterDelta(stats.outbound?.packetsSent ?? 0, prev?.outbound?.packetsSent) === 0;
     const noAudio = noReceive && noSend ? 'both' : noReceive ? 'receive' : noSend ? 'send' : undefined;
     const mos = noAudio ? 1 : round(
       estimateMos({

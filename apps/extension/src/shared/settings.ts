@@ -45,6 +45,7 @@ export interface Preferences {
   techPrefix?: string;
   techPrefixMinDigits?: number;
   maxLines?: number;
+  mute?: { mode?: 'silence' | 'stop' | 'release' };
 }
 
 export interface Secrets {

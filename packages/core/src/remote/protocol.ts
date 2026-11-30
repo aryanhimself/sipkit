@@ -353,7 +353,7 @@ export const PROVISION_KEYS = [
  * processing, the dial prefix and the number of lines. They never touch credentials or the transport, so they do
  * not need the provisioning approval.
  */
-export const PREFERENCE_KEYS = ['audioProcessing', 'techPrefix', 'techPrefixMinDigits', 'maxLines'] as const;
+export const PREFERENCE_KEYS = ['audioProcessing', 'techPrefix', 'techPrefixMinDigits', 'maxLines', 'mute'] as const;
 
 const AUDIO_KEYS = ['noiseSuppression', 'echoCancellation', 'autoGainControl', 'voiceIsolation'] as const;
 
@@ -370,6 +370,8 @@ export function pickPreferences(patch: unknown): SoftphoneConfigInput {
   if (typeof patch.techPrefix === 'string' && /^[0-9*#+]{0,8}$/.test(patch.techPrefix)) out.techPrefix = patch.techPrefix;
   const min = patch.techPrefixMinDigits;
   if (typeof min === 'number' && Number.isInteger(min) && min >= 0 && min <= 32) out.techPrefixMinDigits = min;
+  const mute = patch.mute;
+  if (isObject(mute) && (mute.mode === 'silence' || mute.mode === 'stop' || mute.mode === 'release')) out.mute = { mode: mute.mode };
   const lines = patch.maxLines;
   if (typeof lines === 'number' && Number.isInteger(lines) && lines >= 1 && lines <= 8) out.maxLines = lines;
   return out as SoftphoneConfigInput;

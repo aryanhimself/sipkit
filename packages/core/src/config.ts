@@ -89,6 +89,28 @@ export const configSchema = z.object({
   autoAnswerOnHeader: z.boolean().default(true),
   /** Play early media on 183. */
   earlyMedia: z.boolean().default(true),
+  /**
+   * What mute does in the browser (docs/audio.md). The call is muted for the other party in every
+   * mode; they differ in what leaves the browser.
+   */
+  mute: z
+    .object({
+      /**
+       * - 'silence' (default): the mic track is switched off; the browser keeps sending silent audio packets.
+       * - 'stop': no audio packets at all while muted; unmute is instant.
+       * - 'release': no packets and the microphone is turned off (the browser's mic indicator goes out);
+       *   unmute opens it again (no prompt once allowed).
+       * With 'stop' / 'release', a PBX that hangs up silent calls (Asterisk `rtp_timeout`) may end long mutes.
+       */
+      mode: z.enum(['silence', 'stop', 'release']).default('silence'),
+    })
+    .default({}),
+  /**
+   * Dispatch every event on `window` as a `CustomEvent` (`sipkit:call:incoming`,
+   * `sipkit:call:answered`, `sipkit:registered`, …) so the page can build UI on them
+   * (docs/events.md). Default false.
+   */
+  windowEvents: z.boolean().default(false),
   /** Hold (or mute) other lines when a new call starts. */
   autoHoldOtherLines: z.boolean().default(true),
   /** Max concurrent calls (lines). Default 4; a server conference room may use one more. */

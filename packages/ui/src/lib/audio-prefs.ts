@@ -35,3 +35,31 @@ export async function applySavedAudioPrefs(api: SoftphoneApi): Promise<void> {
   if (KEYS.every((k) => saved[k] === undefined || saved[k] === current[k])) return;
   await api.updateConfig({ audioProcessing: { ...current, ...saved } });
 }
+
+/** Settings → Audio → "When muted" (core `mute.mode`), per account. */
+export type MuteMode = 'silence' | 'stop' | 'release';
+const muteKey = (username: string) => `sipkit:mute-mode:${username || 'anonymous'}`;
+
+export function loadMuteMode(username: string): MuteMode | null {
+  try {
+    const v = globalThis.localStorage?.getItem(muteKey(username));
+    return v === 'silence' || v === 'stop' || v === 'release' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveMuteMode(username: string, mode: MuteMode): void {
+  try {
+    globalThis.localStorage?.setItem(muteKey(username), mode);
+  } catch {
+    /* storage blocked: the change still applies for this session */
+  }
+}
+
+/** Apply the saved mute mode (if any). */
+export async function applySavedMuteMode(api: SoftphoneApi): Promise<void> {
+  const saved = loadMuteMode(api.config.username);
+  if (!saved || !api.config.mute || api.config.mute.mode === saved) return;
+  await api.updateConfig({ mute: { mode: saved } });
+}

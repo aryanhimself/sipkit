@@ -15,6 +15,17 @@ export {
 export { sipjsEngine, SipJsEngine } from './engines/sipjs';
 export { ConferenceMixer } from './media/conference-mixer';
 export { MicrophonePermissionWatcher, type MicrophonePermission } from './media/permission';
+export { getPhoneStatus, phoneStatusKey, phoneStatusOf, type PhoneState, type PhoneStatus } from './phone-status';
+export { subscribeFriendlyEvents, type SoftphoneFriendlyEventName } from './friendly-events';
+export {
+  bridgeEventsToWindow,
+  WINDOW_EVENT_PREFIX,
+  type SipkitWindowEventMap,
+  type SoftphoneFriendlyEvents,
+  type SoftphoneWindowEventName,
+  type SoftphoneWindowEvents,
+  type WindowEventsOptions,
+} from './window-events';
 export {
   getConferenceView,
   serverConferenceCapabilities,

@@ -115,7 +115,7 @@ export class QualityMonitor {
       if (prime) {
         session.tracker.prime(stats);
       } else {
-        const quality = session.tracker.push(stats);
+        const quality = session.tracker.push(stats, { muted: record.call.muted });
         session.summary.add(quality);
         this.d.calls.patch(id, { quality });
         this.d.emit({ callId: id, quality });

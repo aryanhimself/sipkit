@@ -19,6 +19,26 @@ afterEach(() => {
 });
 
 describe('<sipkit-phone>', () => {
+  it('window-events attribute dispatches softphone events on window', async () => {
+    const { factory, created } = mockFactory();
+    const seen: string[] = [];
+    const onRegistered = (e: Event) => seen.push(e.type);
+    window.addEventListener('sipkit:registered', onRegistered);
+    try {
+      const el = document.createElement('sipkit-phone');
+      el.factory = factory;
+      el.setAttribute('username', '1001');
+      el.setAttribute('password', 'pw');
+      el.setAttribute('ws-url', 'wss://pbx.example.com/ws');
+      el.setAttribute('window-events', '');
+      document.body.append(el);
+      await waitFor(() => expect(created[0]?.config.windowEvents).toBe(true));
+      await waitFor(() => expect(seen).toContain('sipkit:registered'));
+    } finally {
+      window.removeEventListener('sipkit:registered', onRegistered);
+    }
+  });
+
   it('registers the custom element and the global API', () => {
     expect(customElements.get('sipkit-phone')).toBe(SipkitPhoneElement);
     expect(typeof window.Sipkit?.setFactory).toBe('function');

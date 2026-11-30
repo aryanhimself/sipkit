@@ -698,6 +698,8 @@ export interface SoftphoneEngine {
   setInputDevice?(deviceId: string): Promise<void>;
   /** Apply new browser voice processing settings (config `audioProcessing`) to the mic, live on calls in progress. */
   setAudioProcessing?(settings: ResolvedConfig['audioProcessing']): Promise<void>;
+  /** Change what mute does in the browser (config `mute.mode`); applies from the next mute. */
+  setMuteMode?(mode: ResolvedConfig['mute']['mode']): Promise<void>;
   /** Raw RTP statistics for a call, or undefined when there is no media yet. Enables call quality monitoring. */
   getCallStats?(engineCallId: string): Promise<EngineCallStats | undefined>;
   /**

@@ -218,6 +218,22 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
 
+  // Window events (docs/events.md): what an app outside the widget would listen to.
+  useEffect(() => {
+    const names = [
+      'registered', 'unregistered', 'registration:failed', 'call:incoming', 'call:outgoing', 'call:ringing',
+      'call:answered', 'call:held', 'call:unheld', 'call:muted', 'call:unmuted', 'call:missed', 'call:ended',
+    ] as const;
+    const onEvent = (e: Event) => {
+      const call = (e as CustomEvent<{ call?: { remoteNumber: string } }>).detail?.call;
+      setLog((l) => [`${new Date().toLocaleTimeString()}  window ${e.type}${call ? ` ${call.remoteNumber}` : ''}`, ...l].slice(0, 60));
+    };
+    for (const n of names) window.addEventListener(`sipkit:${n}`, onEvent);
+    return () => {
+      for (const n of names) window.removeEventListener(`sipkit:${n}`, onEvent);
+    };
+  }, []);
+
   const [phone, setPhone] = useState<SoftphoneApi | null>(null);
   const [instanceMode, setInstanceMode] = useState<InstanceMode>(readInstanceMode);
   const [role, setRole] = useState<SharedRole | 'local'>('local');
@@ -496,6 +512,7 @@ export function App() {
               themeTokens={brand === 'custom' ? CUSTOM_BRAND : undefined}
               extensions={extensions}
               slots={slots}
+              windowEvents
             />
           ) : (
             <RealConfigForm onConnect={setRealConfig} error={error} />

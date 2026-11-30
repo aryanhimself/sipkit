@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useT } from '@/i18n/context';
-import { saveAudioPrefs, type AudioPrefs } from '@/lib/audio-prefs';
+import { saveAudioPrefs, saveMuteMode, type AudioPrefs, type MuteMode } from '@/lib/audio-prefs';
+import { NativeSelect } from '@/components/ui/select';
 import { useNoiseRemoval } from '@/lib/noise-removal';
 import { cn } from '@/lib/utils';
 
@@ -171,6 +172,7 @@ export function VoiceProcessingSettings({ onError }: { onError: (e: unknown) => 
         checked={ap.echoCancellation}
         onCheckedChange={(v) => set({ echoCancellation: v })}
       />
+      <MuteModeSelect onError={onError} />
       <Toggle
         testId="auto-gain"
         label={t('settings.autoGain')}
@@ -178,6 +180,38 @@ export function VoiceProcessingSettings({ onError }: { onError: (e: unknown) => 
         checked={ap.autoGainControl}
         onCheckedChange={(v) => set({ autoGainControl: v })}
       />
+    </div>
+  );
+}
+
+/** Settings → Audio → "When muted": what leaves the browser while a call is muted. */
+function MuteModeSelect({ onError }: { onError: (e: unknown) => void }) {
+  const api = useSoftphone();
+  const t = useT();
+  const id = useId();
+  const descId = useId();
+  const mode = api.config.mute?.mode;
+  if (!mode) return null;
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{t('settings.muteMode')}</Label>
+      <NativeSelect
+        id={id}
+        aria-describedby={descId}
+        value={mode}
+        onChange={(e) => {
+          const next = e.target.value as MuteMode;
+          saveMuteMode(api.config.username, next);
+          api.updateConfig({ mute: { mode: next } }).catch(onError);
+        }}
+      >
+        <option value="silence">{t('settings.muteMode.silence')}</option>
+        <option value="stop">{t('settings.muteMode.stop')}</option>
+        <option value="release">{t('settings.muteMode.release')}</option>
+      </NativeSelect>
+      <p id={descId} className="text-xs text-muted-foreground">
+        {t(`settings.muteModeDescription.${mode}`)}
+      </p>
     </div>
   );
 }

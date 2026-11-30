@@ -33,6 +33,7 @@ import { SnapshotStore } from './internal/store';
 import { TimerRegistry } from './internal/timers';
 import { getMediaDevices, type MediaDevicesLike } from './media/devices';
 import type { MicrophonePermission } from './media/permission';
+import { bridgeEventsToWindow } from './window-events';
 import type { ConferenceMixer } from './media/conference-mixer';
 import { sipjsEngine } from './engines/sipjs';
 import { CallControl } from './internal/call-control';
@@ -135,6 +136,7 @@ export class Softphone implements SoftphoneApi {
   private readonly plugins: PluginHost;
   private readonly devices: DeviceManager;
   private permissionOffs: Unsubscribe[] | undefined;
+  private offWindowEvents: Unsubscribe | undefined;
   private readonly calls: CallRegistry;
   private readonly control: CallControl;
   private readonly backend: StorageLike;
@@ -394,11 +396,21 @@ export class Softphone implements SoftphoneApi {
   private async init(plugins: SoftphonePlugin<unknown>[]): Promise<void> {
     try {
       await this.plugins.setup(plugins, (id) => this.pluginContext(id));
+      this.syncWindowEvents();
       if (!this.destroyed) this.setApp('ready');
     } catch (error) {
       this.initError = error;
       this.logger.error('Plugin initialisation failed', error);
       this.setApp('error');
+    }
+  }
+
+  /** Config `windowEvents`: start or stop dispatching events on `window`. */
+  private syncWindowEvents(): void {
+    if (this.cfg.windowEvents && !this.destroyed) this.offWindowEvents ??= bridgeEventsToWindow(this);
+    else if (this.offWindowEvents) {
+      this.offWindowEvents();
+      this.offWindowEvents = undefined;
     }
   }
 
@@ -475,6 +487,7 @@ export class Softphone implements SoftphoneApi {
     await this.ready;
     await this.stop();
     this.destroyed = true;
+    this.syncWindowEvents();
     for (const off of this.permissionOffs ?? []) off();
     this.devices.permission.dispose();
     this.voicemail.dispose();
@@ -538,10 +551,14 @@ export class Softphone implements SoftphoneApi {
     this.presence.reconcile();
     this.chat.reconcile();
     this.push.reconcile(prev);
+    this.syncWindowEvents();
     if (this.engineRunning && JSON.stringify(prev.audioProcessing) !== JSON.stringify(next.audioProcessing)) {
       await this.engine.setAudioProcessing?.(next.audioProcessing).catch((e: unknown) =>
         this.logger.warn('Applying audio processing failed', e),
       );
+    }
+    if (this.engineRunning && prev.mute.mode !== next.mute.mode) {
+      await this.engine.setMuteMode?.(next.mute.mode).catch((e: unknown) => this.logger.warn('Applying mute mode failed', e));
     }
     if (!this.started) return;
     if (transportChanged && this.engineRunning) {

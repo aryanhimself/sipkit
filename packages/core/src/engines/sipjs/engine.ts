@@ -39,6 +39,8 @@ import {
   videoTransceiver,
 } from './video';
 
+type MuteMode = ResolvedConfig['mute']['mode'];
+
 interface Entry {
   session: Inviter | Invitation;
   established: boolean;
@@ -49,6 +51,12 @@ interface Entry {
   failCode?: number;
   held: boolean;
   muted: boolean;
+  /** Mute modes 'stop' / 'release': the track the sender carried before mute ('stop'). */
+  mutedTrack?: MediaStreamTrack | null;
+  /** The mic was turned off for mute ('release') or changed while muted: capture it again on unmute. */
+  recaptureOnUnmute?: boolean;
+  /** Serialises mute / unmute toggles (they are async in 'stop' / 'release'). */
+  muteOp?: Promise<void>;
   remoteHeld: boolean;
   dtmf: AbortController;
   video: CallVideo;
@@ -69,6 +77,7 @@ export class SipJsEngine implements SoftphoneEngine {
   private entries = new Map<string, Entry>();
   private inputDeviceId: string | undefined;
   private audioSettings: ResolvedConfig['audioProcessing'] | undefined;
+  private muteMode: MuteMode = 'silence';
   private processMicrophone: EngineStartOptions['processMicrophone'];
   /** Per session description handler: stops the raw mic and disposes plugin processing. */
   private mediaCleanups = new WeakMap<object, () => void>();
@@ -85,6 +94,7 @@ export class SipJsEngine implements SoftphoneEngine {
     this.listener = listener;
     this.logger = logger;
     this.audioSettings = config.audioProcessing;
+    this.muteMode = config.mute.mode;
     this.processMicrophone = processMicrophone;
     this.audio = new RemoteAudio(logger.child('audio'));
     if (this.outputDeviceId) await this.audio.setSinkId(this.outputDeviceId);
@@ -268,9 +278,81 @@ export class SipJsEngine implements SoftphoneEngine {
 
   setMuted(engineCallId: string, muted: boolean): void {
     const entry = this.entries.get(engineCallId);
-    if (!entry) return;
+    if (!entry || entry.muted === muted) return;
     entry.muted = muted;
-    applyTrackState(entry.session, entry.held, entry.muted);
+    const mode = this.muteMode;
+    if (mode === 'silence' && !entry.recaptureOnUnmute && entry.mutedTrack === undefined) {
+      applyTrackState(entry.session, entry.held, entry.muted);
+      return;
+    }
+    entry.muteOp = (entry.muteOp ?? Promise.resolve())
+      .then(() => (muted ? this.muteSender(entry, mode) : this.unmuteSender(entry)))
+      .catch((error: unknown) => this.logger?.warn('Mute failed', error));
+  }
+
+  async setMuteMode(mode: MuteMode): Promise<void> {
+    this.muteMode = mode;
+  }
+
+  /** 'stop': take the track off the sender (no packets). 'release': also turn the microphone off. */
+  private async muteSender(entry: Entry, mode: MuteMode): Promise<void> {
+    if (!entry.muted || entry.mutedTrack !== undefined || entry.recaptureOnUnmute) return; // already applied
+    if (mode === 'silence') {
+      applyTrackState(entry.session, entry.held, true);
+      return;
+    }
+    const sender = audioSender(entry.session);
+    const sdh = webSdh(entry.session);
+    if (!sender || !sdh) {
+      applyTrackState(entry.session, entry.held, true);
+      return;
+    }
+    const track = sender.track;
+    await sender.replaceTrack(null);
+    const mic = sdh.localMediaStream.getAudioTracks()[0];
+    if (mode === 'release' && track && track === mic) {
+      // The sender carried the microphone (not a conference mix): turn it off.
+      sdh.localMediaStream.removeTrack(track);
+      track.stop();
+      this.releaseMedia(entry.session);
+      entry.mutedTrack = undefined;
+      entry.recaptureOnUnmute = true;
+    } else {
+      if (track) track.enabled = false;
+      entry.mutedTrack = track;
+    }
+  }
+
+  private async unmuteSender(entry: Entry): Promise<void> {
+    if (entry.muted) return;
+    const sender = audioSender(entry.session);
+    const sdh = webSdh(entry.session);
+    const enabled = !entry.held;
+    if (sender && sdh && entry.recaptureOnUnmute) {
+      entry.recaptureOnUnmute = false;
+      entry.mutedTrack = undefined;
+      const stream = await this.captureMedia({ audio: this.audioConstraints(), video: false }, sdh);
+      const track = stream.getAudioTracks()[0];
+      if (track) {
+        track.enabled = enabled;
+        const local = sdh.localMediaStream;
+        for (const old of local.getAudioTracks()) {
+          local.removeTrack(old);
+          old.stop();
+        }
+        local.addTrack(track);
+        await sender.replaceTrack(track);
+      }
+      return;
+    }
+    if (sender && entry.mutedTrack !== undefined) {
+      const track = entry.mutedTrack;
+      entry.mutedTrack = undefined;
+      if (track) track.enabled = enabled;
+      await sender.replaceTrack(track);
+      return;
+    }
+    applyTrackState(entry.session, entry.held, false);
   }
 
   async sendDtmf(engineCallId: string, tones: string): Promise<void> {
@@ -427,6 +509,11 @@ export class SipJsEngine implements SoftphoneEngine {
       if (!entry.established) continue;
       const sdh = webSdh(entry.session);
       if (!sdh) continue;
+      if (entry.muted && (entry.recaptureOnUnmute || entry.mutedTrack !== undefined)) {
+        // Muted without sending: pick the new mic / settings up on unmute instead of sending now.
+        entry.recaptureOnUnmute = true;
+        continue;
+      }
       try {
         const stream = await this.captureMedia({ audio: this.audioConstraints(), video: false }, sdh);
         const track = stream.getAudioTracks()[0];

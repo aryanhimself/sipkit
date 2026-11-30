@@ -85,10 +85,24 @@ describe('voice processing settings', () => {
     expect(screen.queryByRole('switch', { name: 'AI noise removal' })).toBeNull(); // plugin not installed
   });
 
+  it('"When muted" picks what leaves the browser, saved per account', async () => {
+    const user = userEvent.setup();
+    const phone = await renderPhone();
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    const select = screen.getByLabelText('When muted') as HTMLSelectElement;
+    expect(select.value).toBe('silence');
+    await user.selectOptions(select, 'release');
+    await waitFor(() => expect(phone.config.mute.mode).toBe('release'));
+    expect(localStorage.getItem('sipkit:mute-mode:1001')).toBe('release');
+    expect(screen.getByText(/the microphone turns off/)).toBeTruthy();
+  });
+
   it('restores saved choices on the next start', async () => {
     localStorage.setItem('sipkit:audio-prefs:1001', JSON.stringify({ echoCancellation: false }));
+    localStorage.setItem('sipkit:mute-mode:1001', 'stop');
     const phone = await renderPhone();
     await waitFor(() => expect(phone.config.audioProcessing.echoCancellation).toBe(false));
+    await waitFor(() => expect(phone.config.mute.mode).toBe('stop'));
     expect(phone.config.audioProcessing.noiseSuppression).toBe(true);
   });
 

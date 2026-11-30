@@ -78,6 +78,34 @@ definePlugin({
 - The engine stops the input tracks itself and calls `dispose()` once when the call stops using the stream.
 - Keep `track.enabled` working on the stream you return: mute toggles it.
 
+## What mute sends
+
+The other party hears nothing in every mode; the modes differ in what leaves the browser.
+
+```ts
+createSoftphone({ config: { mute: { mode: 'release' } } }); // 'silence' (default) | 'stop' | 'release'
+```
+
+| Mode | Audio packets while muted | Microphone | Unmute |
+|---|---|---|---|
+| `silence` (default) | Yes, silence (~50 per second) | Open | Instant |
+| `stop` | None | Open | Instant |
+| `release` | None | **Off**: the browser's mic indicator goes out | Opens the mic again, no prompt once allowed |
+
+- Mute stays a browser-side action in every mode: no SIP message, nothing to set up on the PBX.
+  `call.muted`, the mute button, window events and the floating window work the same.
+- Users pick it in sipkit-ui **Settings → Audio → When muted** (saved per account; works from
+  the extension popup and shared tabs). `api.updateConfig({ mute: { mode } })` applies from the
+  next mute.
+- Switching microphone or voice processing while muted in `stop` / `release` does not start
+  sending: the new settings are picked up on unmute.
+- The "No audio" warning ignores a muted call that sends nothing.
+- In a local conference, `release` keeps the microphone open for the mix and only stops what this
+  call sends (like `stop`).
+- **Check your PBX:** Asterisk's PJSIP `rtp_timeout` (off by default, often 30–60 s in hardened
+  setups) hangs up calls that send no audio for that long. With it on, a long mute in `stop` or
+  `release` ends the call: raise it, or keep `silence`.
+
 ## Microphone permission
 
 The browser decides whether to show a prompt; sipkit never asks when the answer is already known.

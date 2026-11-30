@@ -15,6 +15,7 @@
  * overrides, `window.Sipkit.registerLocale({...})` for extra languages.
  * Factory: `element.factory`, `window.Sipkit.setFactory(fn)`, or core `createSoftphone`.
  * Events (bubbling, composed): sipkit:ready, sipkit:registration, sipkit:call, sipkit:cdr, sipkit:notification, sipkit:error.
+ * `window-events` attribute: every softphone event also on `window` (sipkit:call:incoming, …; docs/events.md).
  */
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -50,6 +51,7 @@ const ATTRIBUTE_MAP = {
   'max-lines': 'maxLines',
   'disabled-features': 'disabledFeatures',
   'log-level': 'logLevel',
+  'window-events': 'windowEvents',
 } as const satisfies Record<string, keyof SoftphoneConfigInput>;
 
 const UI_ATTRIBUTES = ['theme', 'layout', 'brand-color', 'theme-tokens', 'hotkeys', 'locale'] as const;
@@ -72,6 +74,7 @@ function attrToConfig(name: ConfigAttr, value: string | null): Partial<Softphone
       return { [key]: parseList(value) };
     case 'autoRegister':
     case 'autoAnswer':
+    case 'windowEvents':
       return { [key]: value !== 'false' && value !== '0' };
     case 'maxLines':
       return Number.isFinite(Number(value)) ? { maxLines: Number(value) } : {};

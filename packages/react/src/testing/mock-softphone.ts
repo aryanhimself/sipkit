@@ -15,6 +15,7 @@ import {
   QualitySummaryBuilder,
   QualityTracker,
   SyntheticCallStats,
+  bridgeEventsToWindow,
   resolveConfig,
   serverConferenceCapabilities,
   voicemailNumberFromAccount,
@@ -330,6 +331,7 @@ export class MockSoftphone implements SoftphoneApi {
     });
     this.push.init();
     if (this.cfg.presence.enabled) this.watch(this.cfg.presence.watch);
+    this.syncWindowEvents();
   }
 
   // -------------------------------------------------------------------------
@@ -504,6 +506,8 @@ export class MockSoftphone implements SoftphoneApi {
 
   /** Stop and release plugins. */
   async destroy(): Promise<void> {
+    this.destroyedFlag = true;
+    this.syncWindowEvents();
     await this.stop();
     this.voicemailList.dispose();
     for (const p of this.pluginApis.values()) await p.dispose?.();
@@ -671,6 +675,18 @@ export class MockSoftphone implements SoftphoneApi {
     if (this.snapshot.registration.state === 'registered') this.finishResume();
   }
 
+  private offWindowEvents: (() => void) | undefined;
+  private destroyedFlag = false;
+
+  /** Config `windowEvents`, as in the real softphone. */
+  private syncWindowEvents(): void {
+    if (this.cfg.windowEvents && !this.destroyedFlag) this.offWindowEvents ??= bridgeEventsToWindow(this);
+    else if (this.offWindowEvents) {
+      this.offWindowEvents();
+      this.offWindowEvents = undefined;
+    }
+  }
+
   async updateConfig(patch: SoftphoneConfigInput): Promise<void> {
     const credentialsChanged =
       ('username' in patch && patch.username !== this.cfg.username) ||
@@ -682,6 +698,7 @@ export class MockSoftphone implements SoftphoneApi {
     this.chat.reconcile();
     this.voicemailList.reconcile();
     this.push.reconcile(prev);
+    this.syncWindowEvents();
     // Force subscribers to re-read config-derived values.
     this.setSnapshot({});
     if (credentialsChanged && this.snapshot.registration.state === 'registered') {

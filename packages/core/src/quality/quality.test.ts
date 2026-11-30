@@ -159,6 +159,14 @@ describe('QualityTracker', () => {
     expect(flowing.mos).toBeGreaterThan(4);
   });
 
+  it('a muted call that sends nothing is not flagged (mute modes stop / release)', () => {
+    const tr = new QualityTracker();
+    tr.push(sample(2000, { outbound: { packetsSent: 100 }, inbound: { packetsReceived: 100, packetsLost: 0 } }));
+    const muted = tr.push(sample(4000, { outbound: { packetsSent: 100 }, inbound: { packetsReceived: 200, packetsLost: 0 } }), { muted: true });
+    expect(muted.noAudio).toBeUndefined();
+    expect(muted.level).toBe('good');
+  });
+
   it('prime() sets a baseline without producing a sample', () => {
     const tr = new QualityTracker();
     tr.push(sample(0, { inbound: { packetsReceived: 100, packetsLost: 50 } }));
