@@ -399,8 +399,26 @@ export const configSchema = z.object({
   showToasts: z.boolean().default(true),
   /** Feature flags: disable built-in features/pages. */
   disabledFeatures: z.array(z.string()).default([]),
+  /**
+   * Ringtone for incoming calls (and for `ringAllOutputs`), e.g. '/sounds/ring.wav' on your own
+   * server. Empty, or a file that fails to load: the built-in generated tone (no download).
+   */
   ringtoneUrl: z.string().optional(),
+  /** Tone you hear while an outgoing call rings. Same fallback as `ringtoneUrl`. */
   ringbackUrl: z.string().optional(),
+  /**
+   * Also ring on every other speaker while an incoming call rings (e.g. the laptop speakers while
+   * the agent wears a headset). Needs microphone permission to see the devices (asked once at
+   * start-up) and `setSinkId` (Chrome, Edge, Firefox); skipped quietly elsewhere.
+   */
+  ringAllOutputs: z.boolean().default(false),
+  /**
+   * Hide every way to end or decline a call in the bundled UI: hang up / decline buttons, the Esc
+   * key, conference End / hang up party, the floating window, and the Decline button on call
+   * alerts. `softphone.hangup()` / `reject()` still work for the host app, and calls still end
+   * when the other side hangs up.
+   */
+  disableHangup: z.boolean().default(false),
   /**
    * UI language for the bundled UI: BCP 47 tag ('en', 'ne', 'ne-NP') or 'auto'
    * (browser languages). Unknown tags fall back to English. The UI `locale`

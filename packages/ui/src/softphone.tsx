@@ -390,6 +390,8 @@ function SoftphoneView({
       return;
     }
     if (e.key === 'Escape') {
+      // config disableHangup: Esc never ends or declines a call.
+      if (api.config.disableHangup) return;
       if (firstRinging) {
         e.preventDefault();
         void api.reject(firstRinging.id).catch(() => undefined);

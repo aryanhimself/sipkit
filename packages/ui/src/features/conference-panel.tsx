@@ -16,6 +16,7 @@ import { callTitle } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useContactLookup } from './contacts';
 import { AUTO_COLLAPSE_ABOVE, useConferenceParticipantsMode } from '@/lib/call-prefs';
+import { useHangupAllowed } from '@/lib/hangup';
 
 /** Conference members (calls in the local mix that are still live). */
 export function useConferenceCalls(): Call[] {
@@ -46,6 +47,7 @@ export function ConferencePanel({ className }: { className?: string }) {
   const conference = useConference();
   const t = useT();
   const listId = useId();
+  const canHangUp = useHangupAllowed();
   const mode = useConferenceParticipantsMode(api.config.username);
   // null = follow the setting; a click during the conference overrides it until the conference ends.
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
@@ -95,6 +97,7 @@ export function ConferencePanel({ className }: { className?: string }) {
           ),
         )}
       </ul>
+      {(capabilities.split || canHangUp) && (
       <div className="flex gap-2 border-t px-3 py-2">
         {capabilities.split && (
           <Button
@@ -107,18 +110,21 @@ export function ConferencePanel({ className }: { className?: string }) {
             <SplitIcon aria-hidden /> {t('conference.split')}
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="call-end"
-          className="flex-1"
-          data-testid="conference-end"
-          title={capabilities.survivesLeave ? t('conference.leaveTitle') : undefined}
-          onClick={swallow(() => Promise.all(members.map((c) => api.hangup(c.id))))}
-        >
-          <PhoneOffIcon aria-hidden />{' '}
-          {capabilities.survivesLeave ? t('conference.leave') : t('conference.end')}
-        </Button>
+        {canHangUp && (
+          <Button
+            size="sm"
+            variant="call-end"
+            className="flex-1"
+            data-testid="conference-end"
+            title={capabilities.survivesLeave ? t('conference.leaveTitle') : undefined}
+            onClick={swallow(() => Promise.all(members.map((c) => api.hangup(c.id))))}
+          >
+            <PhoneOffIcon aria-hidden />{' '}
+            {capabilities.survivesLeave ? t('conference.leave') : t('conference.end')}
+          </Button>
+        )}
       </div>
+      )}
     </section>
   );
 }
@@ -162,6 +168,7 @@ function ConferenceParty({
   const { t } = i18n;
   const name = callTitle(call, lookup(call.remoteNumber)?.name);
   const muted = call.partyMuted === true;
+  const canHangUp = useHangupAllowed();
   return (
     <li
       data-testid="conference-party"
@@ -220,7 +227,7 @@ function ConferenceParty({
           <UserMinusIcon aria-hidden />
         </Button>
       )}
-      {capabilities.hangupParty && (
+      {capabilities.hangupParty && canHangUp && (
         <Button
           size="icon-sm"
           variant="ghost"

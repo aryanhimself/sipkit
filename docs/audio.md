@@ -78,6 +78,41 @@ definePlugin({
 - The engine stops the input tracks itself and calls `dispose()` once when the call stops using the stream.
 - Keep `track.enabled` working on the stream you return: mute toggles it.
 
+## Ringtones
+
+```ts
+createSoftphone({
+  config: {
+    ringtoneUrl: '/sounds/ring.wav', // incoming calls; served by your own server
+    ringbackUrl: '/sounds/ringback.wav', // what you hear while an outgoing call rings
+    ringAllOutputs: true, // also ring on every other speaker
+  },
+});
+```
+
+Web component: `ringtone-url`, `ringback-url`, `ring-all-outputs`.
+
+- Without a URL, or when the file cannot be played (404, unsupported format), sipkit generates
+  its own tone with Web Audio: nothing is downloaded, so it works offline. A failed file is
+  logged once and not fetched again on that page.
+- sipkit never fetches sounds from anywhere but the URLs you give it.
+- The URLs can change at runtime (`updateConfig`); the next ring uses the new file.
+- The ringtone plays on the ringer device picked in Settings → Audio (ringtones need the
+  `ringtonePlugin`, included by default in the web component).
+
+### Ring on every speaker
+
+With `ringAllOutputs`, an incoming call also rings on every other output device: for example
+the laptop speakers while the agent wears a headset, so they hear it away from the desk.
+
+- Every `audiooutput` rings except the `default` / `communications` aliases, the device the
+  ringtone already plays on, and devices that belong to the same physical device (`groupId`).
+- All of them stop the moment the call is answered, declined, cancelled or hung up. With two
+  calls ringing, they keep ringing until the last one stops.
+- Browsers hide output devices until the page may use the microphone, so sipkit asks for it once
+  at start-up when this option is on (only if the browser has not decided yet), never mid-ring.
+- Browsers without `setSinkId` (Safari) ring on the default speaker only, without an error.
+
 ## What mute sends
 
 The other party hears nothing in every mode; the modes differ in what leaves the browser.

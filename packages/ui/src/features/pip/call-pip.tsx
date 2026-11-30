@@ -22,6 +22,7 @@ import { callStatusText } from '../call-screen';
 import { CallQualityIndicator } from '../call-quality';
 import { useContactLookup } from '../contacts';
 import { collectStyles, documentPip, onAutoPip, preparePipDocument } from './pip-window';
+import { useHangupAllowed } from '@/lib/hangup';
 
 export interface CallPipState {
   /** The browser can open a floating call window (Chrome / Edge 116+). */
@@ -178,6 +179,7 @@ function PipIncoming({ call, compact }: { call: Call; compact: boolean }) {
   const t = useT();
   const name = callTitle(call, lookup(call.remoteNumber)?.name);
   const run = (fn: () => Promise<unknown>) => () => void fn().catch(() => undefined);
+  const canDecline = useHangupAllowed();
   return (
     <div data-testid="pip-incoming" className="flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/8 p-2">
       {!compact && <CallAvatar name={name} ringing size="sm" />}
@@ -190,15 +192,17 @@ function PipIncoming({ call, compact }: { call: Call; compact: boolean }) {
           <p className="truncate text-xs text-muted-foreground">{formatNumber(call.remoteNumber)}</p>
         )}
       </div>
-      <Button
-        size="icon"
-        variant="call-end"
-        className="rounded-full"
-        aria-label={t('incoming.decline')}
-        onClick={run(() => api.reject(call.id))}
-      >
-        <PhoneOffIcon aria-hidden />
-      </Button>
+      {canDecline && (
+        <Button
+          size="icon"
+          variant="call-end"
+          className="rounded-full"
+          aria-label={t('incoming.decline')}
+          onClick={run(() => api.reject(call.id))}
+        >
+          <PhoneOffIcon aria-hidden />
+        </Button>
+      )}
       <Button
         size="icon"
         variant="call-accept"
@@ -223,6 +227,7 @@ function PipActive({ call, compact }: { call: Call; compact: boolean }) {
   const video = useCallVideo(call.id);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [keypad, setKeypad] = useState(false);
+  const canHangUp = useHangupAllowed();
   const name = callTitle(call, lookup(call.remoteNumber)?.name);
   const connected = call.state === 'connected' || call.state === 'held';
   const held = call.state === 'held';
@@ -305,15 +310,17 @@ function PipActive({ call, compact }: { call: Call; compact: boolean }) {
           >
             <GridIcon aria-hidden />
           </Button>
-          <Button
-            size="icon"
-            variant="call-end"
-            className="rounded-full"
-            aria-label={t('controls.hangUp')}
-            onClick={run(() => api.hangup(call.id))}
-          >
-            <PhoneOffIcon aria-hidden />
-          </Button>
+          {canHangUp && (
+            <Button
+              size="icon"
+              variant="call-end"
+              className="rounded-full"
+              aria-label={t('controls.hangUp')}
+              onClick={run(() => api.hangup(call.id))}
+            >
+              <PhoneOffIcon aria-hidden />
+            </Button>
+          )}
         </div>
       )}
     </div>

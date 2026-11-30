@@ -31,8 +31,12 @@ describe('<sipkit-phone>', () => {
       el.setAttribute('password', 'pw');
       el.setAttribute('ws-url', 'wss://pbx.example.com/ws');
       el.setAttribute('window-events', '');
+      el.setAttribute('disable-hangup', '');
+      el.setAttribute('ring-all-outputs', 'true');
+      el.setAttribute('ringtone-url', '/sounds/ring.wav');
       document.body.append(el);
       await waitFor(() => expect(created[0]?.config.windowEvents).toBe(true));
+      expect(created[0]!.config).toMatchObject({ disableHangup: true, ringAllOutputs: true, ringtoneUrl: '/sounds/ring.wav' });
       await waitFor(() => expect(seen).toContain('sipkit:registered'));
     } finally {
       window.removeEventListener('sipkit:registered', onRegistered);

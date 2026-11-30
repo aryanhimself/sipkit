@@ -67,6 +67,8 @@ Config the UI reads:
 - `config.brandName`: shown in the header and used as the region label.
 - `config.disabledFeatures`: case-insensitive. Accepted keys are `history`, `contacts`, `settings`, `conference` (hides Add call and Merge) and `transfer`.
 - `config.defaultTransferType`, `config.maxLines`, `config.autoAnswer`, `config.rejectOnBusy` and `config.showToasts`.
+- `config.disableHangup`: hides every way to end or decline a call (hang up / decline buttons, the Esc key, conference End and per-party hang up, the floating window, and Decline on call alerts). Answer, hold, transfer, mute and the keypad stay. `softphone.hangup()` / `reject()` still work for your app, and calls still end when the other side hangs up. Web component: `disable-hangup`.
+- `config.ringtoneUrl`, `config.ringbackUrl`, `config.ringAllOutputs`: your own ring sounds (built-in tone as fallback, works offline) and ringing on every speaker. Web component: `ringtone-url`, `ringback-url`, `ring-all-outputs`.
 
 **Keyboard:**
 
@@ -78,6 +80,40 @@ Config the UI reads:
 | Backspace | Delete the last digit |
 
 On the dialpad, a long press on 0 types `+`. Pasted numbers have their formatting removed.
+
+### Events
+
+The widget takes the same callbacks as `useSoftphoneEvents` from `sipkit-react`:
+
+```tsx
+<Softphone
+  softphone={phone}
+  onIncomingCall={(call) => showCrmCard(call.remoteNumber)}
+  onAnswered={(call) => startTimer(call.id)}
+  onCallEnded={(call, { status }) => saveCall(call)}
+  onStatusChange={(status) => setPresence(status.state)}
+  windowEvents   // also dispatch sipkit:* events on window
+/>
+```
+
+Callbacks: `onRegistered`, `onUnregistered`, `onRegistrationFailed`, `onIncomingCall`,
+`onOutgoingCall`, `onRinging`, `onAnswered`, `onHold`, `onResume`, `onMute`, `onUnmute`,
+`onMissedCall`, `onCallEnded`, `onCallsChanged`, `onStatusChange`, `onCdr`, `onNotification`,
+`onMessage`, `onDtmf`. Call callbacks get `(call, { status })`.
+
+With `windowEvents`, outside code can listen without a reference to the widget:
+
+```js
+window.addEventListener('sipkit:call:incoming', (e) => console.log(e.detail.call));
+window.addEventListener('sipkit:call:ended', (e) => console.log(e.detail.call.disconnectReason));
+```
+
+Window event names: `sipkit:registered`, `sipkit:unregistered`, `sipkit:registration:failed`,
+`sipkit:call:incoming`, `sipkit:call:outgoing`, `sipkit:call:ringing`, `sipkit:call:answered`,
+`sipkit:call:held`, `sipkit:call:unheld`, `sipkit:call:muted`, `sipkit:call:unmuted`,
+`sipkit:call:missed`, `sipkit:call:ended`, `sipkit:calls:changed`, `sipkit:status:changed`, plus
+every core event as `sipkit:<event>` (`sipkit:cdr`, `sipkit:call:updated`, …). The full table is in
+the [`sipkit-core` README](https://www.npmjs.com/package/sipkit-core#events).
 
 ### Compose your own layout
 
@@ -182,7 +218,7 @@ table, the `themeTokens` prop / `theme-tokens` attribute and the contrast rules 
 
 **Attributes:**
 
-- Config: `username`, `password`, `auth-username`, `display-name`, `ws-url` (comma-separated for failover), `domain`, `tech-prefix`, `brand-name`, `auto-register`, `auto-answer`, `max-lines`, `disabled-features`, `log-level`.
+- Config: `username`, `password`, `auth-username`, `display-name`, `ws-url` (comma-separated for failover), `domain`, `tech-prefix`, `brand-name`, `auto-register`, `auto-answer`, `max-lines`, `disabled-features`, `log-level`, `window-events`, `disable-hangup`, `ringtone-url`, `ringback-url`, `ring-all-outputs`.
 - UI: `theme`, `layout`, `brand-color`, `theme-tokens` (JSON, see [docs/theming.md](../../docs/theming.md)), `hotkeys`.
 
 Changing a config attribute calls `updateConfig`.
@@ -197,7 +233,17 @@ Changing a config attribute calls `updateConfig`.
 | `extensions`, `slots`, `contacts` | Same as the React props |
 | `themeTokens` | Same as the React prop, merged over the `theme-tokens` attribute |
 
-**Events:** `sipkit:ready`, `sipkit:registration`, `sipkit:call`, `sipkit:cdr`, `sipkit:notification`, `sipkit:error`. They bubble and are composed, so they cross the shadow boundary.
+**Element events:** `sipkit:ready`, `sipkit:registration`, `sipkit:call`, `sipkit:cdr`, `sipkit:notification`, `sipkit:error`. They bubble and are composed, so they cross the shadow boundary.
+
+**Window events:** add the `window-events` attribute and every softphone event is also dispatched on `window` (`sipkit:call:incoming`, `sipkit:call:answered`, `sipkit:call:ended`, `sipkit:registered`, `sipkit:status:changed`, …; see [Events](#events) above):
+
+```html
+<sipkit-phone ws-url="wss://pbx.example.com:8089/ws" username="1001" window-events></sipkit-phone>
+<script>
+  window.addEventListener('sipkit:call:incoming', (e) => showBanner(e.detail.call));
+  window.addEventListener('sipkit:call:ended', (e) => hideBanner(e.detail.call.id));
+</script>
+```
 
 **Factory resolution**, in this order:
 

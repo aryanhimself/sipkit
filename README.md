@@ -96,6 +96,18 @@ const { call, toggleHold, hangup } = useCall(callId);           // one call of s
 Self-host the bundle (`node_modules/sipkit-ui/dist/sipkit.iife.js`) under a versioned path in
 production. ESM hosts can `import 'sipkit-ui/embed'` instead to reuse their own React.
 
+**Any page: window events**
+
+```js
+// createSoftphone({ config: { windowEvents: true } }), <Softphone windowEvents /> or <sipkit-phone window-events>
+window.addEventListener('sipkit:call:incoming', (e) => showBanner(e.detail.call));
+window.addEventListener('sipkit:call:answered', (e) => openTicket(e.detail.call.remoteNumber));
+window.addEventListener('sipkit:call:ended', (e) => closeBanner(e.detail.call.id));
+window.addEventListener('sipkit:status:changed', (e) => setLight(e.detail.status.state)); // 'available' | 'ringing' | 'on-call' | …
+```
+
+All events, callbacks and status fields: [docs/events.md](docs/events.md).
+
 **Headless**
 
 ```ts

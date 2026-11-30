@@ -25,11 +25,17 @@ export class UrlLoopPlayer implements LoopPlayer {
     private readonly url: string,
     private readonly volume: number,
     private readonly createAudio: () => HTMLAudioElement = () => new Audio(),
+    /** The file cannot be played (404, wrong format). Not called when autoplay is blocked. */
+    private readonly onError?: () => void,
   ) {}
 
   start(sinkId: string | undefined, gain = 1): void {
     this.stop();
     const el = this.createAudio();
+    const failed = () => {
+      if (this.el === el) this.onError?.();
+    };
+    el.addEventListener?.('error', failed);
     el.src = this.url;
     el.loop = true;
     el.volume = this.volume * gain;
@@ -37,7 +43,11 @@ export class UrlLoopPlayer implements LoopPlayer {
     void applySinkId(el, sinkId).then(() => {
       if (this.el !== el) return;
       const played = el.play() as Promise<void> | undefined;
-      played?.catch(() => undefined); // autoplay may be blocked before a user gesture
+      played?.catch((error: unknown) => {
+        // Autoplay blocked before a user gesture: a generated tone would be blocked too.
+        const name = (error as { name?: string } | null)?.name;
+        if (name !== 'NotAllowedError' && name !== 'AbortError') failed();
+      });
     });
   }
 
@@ -113,5 +123,51 @@ export class ToneLoopPlayer implements LoopPlayer {
     const ctx = this.ctx;
     this.ctx = undefined;
     if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => undefined);
+  }
+}
+
+/**
+ * A ringtone / ringback from a URL that falls back to the generated tone when there is no URL or
+ * the file cannot be played; once a file failed, the tone is used until the URL changes.
+ */
+export class SoundLoopPlayer implements LoopPlayer {
+  /** URLs that failed to play on this page: later rings go straight to the tone (no re-download, one warning). */
+  static readonly failedUrls = new Set<string>();
+  private failed = false;
+  private active: { sinkId: string | undefined; gain: number } | null = null;
+  private readonly urlPlayer: UrlLoopPlayer | undefined;
+  private readonly tone: ToneLoopPlayer;
+
+  constructor(
+    readonly url: string | undefined,
+    pattern: TonePattern,
+    volume: number,
+    private readonly onFallback?: (url: string) => void,
+    createAudio?: () => HTMLAudioElement,
+  ) {
+    this.tone = new ToneLoopPlayer(pattern, volume);
+    this.urlPlayer = url
+      ? new UrlLoopPlayer(url, volume, createAudio, () => {
+          if (this.failed) return;
+          this.failed = true;
+          if (!SoundLoopPlayer.failedUrls.has(url)) this.onFallback?.(url);
+          SoundLoopPlayer.failedUrls.add(url);
+          this.urlPlayer?.stop();
+          if (this.active) this.tone.start(this.active.sinkId, this.active.gain);
+        })
+      : undefined;
+  }
+
+  start(sinkId: string | undefined, gain = 1): void {
+    this.active = { sinkId, gain };
+    if (this.url && SoundLoopPlayer.failedUrls.has(this.url)) this.failed = true;
+    if (this.urlPlayer && !this.failed) this.urlPlayer.start(sinkId, gain);
+    else this.tone.start(sinkId, gain);
+  }
+
+  stop(): void {
+    this.active = null;
+    this.urlPlayer?.stop();
+    this.tone.stop();
   }
 }

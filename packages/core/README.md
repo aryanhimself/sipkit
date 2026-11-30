@@ -64,9 +64,116 @@ and the doc comments in `config.ts` (shipped in the type declarations).
 - **Audio:** browser noise suppression / echo cancellation / voice isolation (`audioProcessing`,
   live), `mute.mode` ('silence' | 'stop' | 'release'), microphone permission without repeated prompts.
   AI noise removal: [`sipkit-noise`](https://www.npmjs.com/package/sipkit-noise).
+- **Ringing:** `ringtoneUrl` / `ringbackUrl` with a built-in tone as fallback (offline-safe),
+  `ringAllOutputs` to ring on every speaker.
+- **Policies:** `disableHangup` hides every way to end or decline a call in the UI while
+  `hangup()` keeps working for the host app.
 - **Engines:** the orchestrator owns all state; engines only do signalling and media. The SIP.js
   engine is the default; [`sipkit-engine-native`](https://www.npmjs.com/package/sipkit-engine-native)
   adds a native (baresip) engine for desktop shells.
+
+## Events
+
+```ts
+softphone.on('call:created', ({ call }) => console.log(call.direction, call.remoteNumber));
+softphone.on('call:ended', ({ call }) => console.log(call.disconnectReason, call.disconnectCode));
+softphone.on('registration:state', ({ state, reason }) => console.log(state, reason));
+const status = softphone.getSnapshot(); // or getPhoneStatus(softphone), below
+```
+
+`on()` returns a function that unsubscribes. Every event:
+
+| Event | Payload |
+| --- | --- |
+| `app:state` | `{ state }`: `loading` \| `ready` \| `started` \| `stopped` \| `error` |
+| `registration:state` | `{ state, reason?, code? }`: `idle` \| `connecting` \| `registering` \| `registered` \| `unregistered` \| `failed` |
+| `registration:resuming` | `{ calls }`: back after a page reload, rejoining calls |
+| `call:created` | `{ call }` |
+| `call:updated` | `{ call, previous }`: any change (state, hold, mute, quality…) |
+| `call:ended` | `{ call }` |
+| `call:resumed` | `{ call }`: a call restored after a page reload |
+| `call:dtmf-received` | `{ callId, digit }` |
+| `call:quality` | `{ callId, quality }`: MOS, loss, jitter, level |
+| `call:video` | `{ callId, hasVideo, cameraOn, remoteVideo }` |
+| `cdr` | Call record: direction, number, duration, reason, SIP code, quality |
+| `notification` | `{ level, code, title, message?, params? }`: a message for the user |
+| `voicemail:updated`, `voicemail:list` | Voicemail counts / list |
+| `dnd:changed` | `{ dnd }` |
+| `presence:changed` | `{ target, presence?, previous? }` |
+| `message:received`, `message:status`, `conversation:read` | Chat |
+| `push:changed`, `push:action` | Web Push |
+| `log`, `state:changed` | Log lines / every snapshot change (frequent) |
+
+### Friendly events
+
+The moments most UIs are built around, derived from the events above. Use them through
+`subscribeFriendlyEvents`, window events, or `useSoftphoneEvents` in `sipkit-react`:
+
+```ts
+import { subscribeFriendlyEvents } from 'sipkit-core';
+
+const off = subscribeFriendlyEvents(softphone, (name, detail) => {
+  if (name === 'call:incoming') showBanner(detail.call);
+});
+```
+
+| Event | Payload | When |
+| --- | --- | --- |
+| `registered` | `{ registration }` | Signed in: calls can be made and received |
+| `unregistered` | `{ registration, reason? }` | Signed out, stopped, connection lost |
+| `registration:failed` | `{ registration, reason? }` | Wrong password, server unreachable |
+| `call:incoming` | `{ call }` | A call is ringing for you |
+| `call:outgoing` | `{ call }` | You started a call |
+| `call:ringing` | `{ call }` | The other phone is ringing (outgoing) |
+| `call:answered` | `{ call }` | The call connected (once; not after hold) |
+| `call:held` / `call:unheld` | `{ call }` | Put on / taken off hold |
+| `call:muted` / `call:unmuted` | `{ call }` | Mic muted / unmuted |
+| `call:missed` | `{ call }` | An incoming call ended without being answered here |
+| `call:ended` | `{ call }` | Any call ended (`call.disconnectReason`, `call.disconnectCode`) |
+| `calls:changed` | `{ calls, activeCallId }` | The number of live calls changed |
+| `status:changed` | `{ status }` | Anything in the phone status changed (see `getPhoneStatus`) |
+
+### Window events
+
+Dispatch every event (core and friendly) on `window` as a `CustomEvent` named `sipkit:<event>`,
+so any script or framework can react without a reference to the softphone:
+
+```ts
+createSoftphone({ config: { windowEvents: true, /* … */ } });
+// or: const off = bridgeEventsToWindow(softphone, { target, prefix, include, exclude });
+
+window.addEventListener('sipkit:call:incoming', (e) => showBanner(e.detail.call));
+window.addEventListener('sipkit:call:answered', (e) => openTicket(e.detail.call.remoteNumber));
+window.addEventListener('sipkit:call:ended', (e) => closeBanner(e.detail.call.id));
+window.addEventListener('sipkit:registered', () => setOnline(true));
+window.addEventListener('sipkit:status:changed', (e) => setLight(e.detail.status.state));
+```
+
+- `detail` is a plain JSON copy: changing it never touches the softphone.
+- `log` and `state:changed` are off unless listed in `include`.
+- Turned on in several places, each event still fires once.
+- A throwing listener does not break the softphone.
+- TypeScript types `e.detail` (`SipkitWindowEventMap`).
+
+### Phone status
+
+```ts
+import { getPhoneStatus } from 'sipkit-core';
+
+const { state, ringing, connected, held, activeCall, lines } = getPhoneStatus(softphone);
+```
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `'offline'` \| `'connecting'` \| `'available'` \| `'dnd'` \| `'ringing'` \| `'dialing'` \| `'on-call'` \| `'on-hold'`. An incoming call shows as `ringing` even during another call; `on-hold` when every call is held |
+| `registration`, `registered` | Registration state |
+| `calls` | All live calls, by line |
+| `ringing`, `dialing`, `connected`, `held` | The calls in each state |
+| `activeCall`, `activeCallId` | The call the user is working with |
+| `onCall`, `muted`, `dnd`, `inConference` | Flags (`muted` is the active call's) |
+| `lines` | `{ used, max, free }` |
+
+`phoneStatusOf(snapshot, maxLines)` does the same from a snapshot.
 
 ## Entry points
 

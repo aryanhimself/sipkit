@@ -52,6 +52,10 @@ const ATTRIBUTE_MAP = {
   'disabled-features': 'disabledFeatures',
   'log-level': 'logLevel',
   'window-events': 'windowEvents',
+  'disable-hangup': 'disableHangup',
+  'ring-all-outputs': 'ringAllOutputs',
+  'ringtone-url': 'ringtoneUrl',
+  'ringback-url': 'ringbackUrl',
 } as const satisfies Record<string, keyof SoftphoneConfigInput>;
 
 const UI_ATTRIBUTES = ['theme', 'layout', 'brand-color', 'theme-tokens', 'hotkeys', 'locale'] as const;
@@ -75,6 +79,8 @@ function attrToConfig(name: ConfigAttr, value: string | null): Partial<Softphone
     case 'autoRegister':
     case 'autoAnswer':
     case 'windowEvents':
+    case 'disableHangup':
+    case 'ringAllOutputs':
       return { [key]: value !== 'false' && value !== '0' };
     case 'maxLines':
       return Number.isFinite(Number(value)) ? { maxLines: Number(value) } : {};

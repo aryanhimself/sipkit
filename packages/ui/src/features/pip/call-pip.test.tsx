@@ -47,9 +47,9 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function inCall() {
+async function inCall(config = {}) {
   const pip = installFakePip();
-  const phone = createPhone();
+  const phone = createPhone(config);
   const user = userEvent.setup();
   render(<Softphone softphone={phone} toaster={false} />);
   await waitFor(() => expect(screen.getByTestId('registration-pill').dataset.state).toBe('registered'));
@@ -103,6 +103,17 @@ describe('floating call window', () => {
     await user.click(screen.getByRole('switch', { name: 'Pop out the call when I switch tabs' }));
     await waitFor(() => expect(handlers.enterpictureinpicture).toBeNull());
     expect(JSON.parse(localStorage.getItem('sipkit:call-prefs:1001')!)).toMatchObject({ autoPopOut: false });
+  });
+
+  it('with disableHangup the window has no hang up or decline', async () => {
+    const { pip, phone, user } = await inCall({ disableHangup: true });
+    await user.click(screen.getByRole('button', { name: 'Pop out' }));
+    await waitFor(() => expect(pip.last().document.querySelector('[data-testid="pip-active"]')).toBeTruthy());
+    act(() => phone.simulateIncomingCall('5550100', 'Jane'));
+    const view = within(pip.last().document.body);
+    await waitFor(() => expect(view.getByRole('button', { name: 'Answer' })).toBeTruthy());
+    expect(view.queryByRole('button', { name: 'Decline' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Hang up' })).toBeNull();
   });
 
   it('is absent where the browser cannot float windows, or when the host turns it off', async () => {

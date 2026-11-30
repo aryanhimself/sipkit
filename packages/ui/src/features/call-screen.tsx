@@ -25,6 +25,7 @@ import { defaultI18n, useI18n, type Translate } from '@/i18n/context';
 import { isFeatureEnabled } from '@/lib/features';
 import { callTitle, formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { useHangupAllowed } from '@/lib/hangup';
 import { CallAvatar } from './call-avatar';
 import { CallQualityIndicator } from './call-quality';
 import { ConferencePanel } from './conference-panel';
@@ -77,6 +78,7 @@ export function CallScreen({ call, className }: CallScreenProps) {
   const keypadWasOpen = useRef(false);
   const camera = useCameraToggle(call);
   const pip = useCallPip();
+  const canHangUp = useHangupAllowed();
 
   // Keep keyboard focus inside the widget when the call screen replaces the dialpad
   // (so Esc hangs up / digits send DTMF right away).
@@ -342,15 +344,17 @@ export function CallScreen({ call, className }: CallScreenProps) {
               {t('controls.hideKeypad')}
             </Button>
           )}
-          <Button
-            variant="call-end"
-            className="size-14 rounded-full shadow-md [&_svg:not([class*='size-'])]:size-6"
-            aria-label={t('controls.hangUp')}
-            aria-keyshortcuts="Escape"
-            onClick={run(() => api.hangup(call.id))}
-          >
-            <PhoneOffIcon aria-hidden />
-          </Button>
+          {canHangUp && (
+            <Button
+              variant="call-end"
+              className="size-14 rounded-full shadow-md [&_svg:not([class*='size-'])]:size-6"
+              aria-label={t('controls.hangUp')}
+              aria-keyshortcuts="Escape"
+              onClick={run(() => api.hangup(call.id))}
+            >
+              <PhoneOffIcon aria-hidden />
+            </Button>
+          )}
         </div>
       </div>
 

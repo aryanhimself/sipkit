@@ -307,10 +307,13 @@ export function browserNotificationsPlugin(options: BrowserNotificationsOptions 
           requireInteraction: true,
           renotify: true,
           silent: false,
-          actions: [
-            { action: 'answer', title: labels.answer },
-            { action: 'decline', title: labels.decline },
-          ],
+          // config disableHangup: no way to decline from the alert either.
+          actions: api.config.disableHangup
+            ? [{ action: 'answer', title: labels.answer }]
+            : [
+                { action: 'answer', title: labels.answer },
+                { action: 'decline', title: labels.decline },
+              ],
           data,
         } as NotificationOptions;
         shown.set(call.id, { kind: 'worker', reg, tag });
@@ -386,6 +389,7 @@ export function browserNotificationsPlugin(options: BrowserNotificationsOptions 
         }
         close(msg.callId);
         if (action === 'decline') {
+          if (api.config.disableHangup) return; // an alert shown before the option was turned on
           api.reject(msg.callId, 486).catch((error: unknown) => logger.warn('Decline from notification failed', error));
           return;
         }
