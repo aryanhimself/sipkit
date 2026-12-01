@@ -1,5 +1,12 @@
 # sipkit-react
 
+## 0.6.0
+
+### Patch Changes
+
+- Updated dependencies [c86ce65]
+  - sipkit-core@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
