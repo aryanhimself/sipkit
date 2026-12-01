@@ -94,7 +94,7 @@ export function ringtonePlugin(options: RingtoneOptions = {}) {
       // ---- ring on every speaker (config ringAllOutputs) ---------------------------------
       const md = options.mediaDevices === undefined ? getMediaDevices() : (options.mediaDevices ?? undefined);
       const canSink = options.sinkIdSupported ?? supportsSinkId;
-      let extras: LoopPlayer[] = [];
+      const extras: LoopPlayer[] = [];
       let extrasGen = 0;
       const stopExtras = () => {
         extrasGen += 1;

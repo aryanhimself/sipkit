@@ -21,6 +21,7 @@ permissions:
 
 env:
   NODE_VERSION: "22"
+  HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
 
 jobs:
   release:
@@ -46,7 +47,11 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+      # Publishing from CI needs an npm automation token in the NPM_TOKEN secret. Without it,
+      # packages are published by hand (see CONTRIBUTING.md#releasing): this step then only opens
+      # the "Version Packages" PR for pending changesets and never tries to publish.
       - name: Version PR or publish to npm
+        if: env.HAS_NPM_TOKEN == 'true'
         uses: changesets/action@v1
         with:
           version: pnpm version-packages
@@ -58,3 +63,13 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
+
+      - name: Version PR (publishing by hand, no NPM_TOKEN)
+        if: env.HAS_NPM_TOKEN != 'true'
+        uses: changesets/action@v1
+        with:
+          version: pnpm version-packages
+          commit: "chore: version packages"
+          title: "chore: version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

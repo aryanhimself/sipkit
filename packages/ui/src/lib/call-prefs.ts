@@ -26,7 +26,7 @@ const memory = new Map<string, CallPrefs>();
 
 export function loadCallPrefs(username: string): CallPrefs {
   const k = key(username);
-  let out: CallPrefs = {};
+  const out: CallPrefs = {};
   try {
     const raw = globalThis.localStorage.getItem(k);
     if (raw) {
