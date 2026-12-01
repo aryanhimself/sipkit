@@ -1,0 +1,47 @@
+# Flows for the sipkit-test IVR on the dev PBX (infra/asterisk, extensions 650-656).
+#   SIPKIT_TEST_PASSWORD=sipkitdev123 npx sipkit-test run examples/test-ivr.yaml \
+#     --server wss://localhost:8089/ws --user 1001 --insecure
+defaults:
+  within: 5s
+flows:
+  - name: Menu option 1 plays a beep
+    dial: "650"
+    tags: [smoke, ivr]
+    record: true
+    steps:
+      - answered
+      - { tone: { frequency: 440, min: 1s } }   # the prompt
+      - { silence: { min: 300ms } }
+      - { press: "1" }
+      - { tone: { frequency: 1000, min: 600ms } }
+      - hungup
+
+  - name: Menu option 2 reads back 123
+    dial: "650"
+    tags: [ivr]
+    steps:
+      - answered
+      - { tone: { frequency: 440, min: 1s } }
+      - { silence: { min: 300ms } }
+      - { press: "2" }
+      - { dtmf-heard: "123" }
+
+  - name: No key, timeout tone
+    dial: "650"
+    tags: [ivr]
+    steps:
+      - answered
+      - { tone: { frequency: [480, 620], min: 500ms, within: 12s } }
+      - { hungup: { within: 5s } }
+
+  - name: Busy line
+    dial: "651"
+    tags: [smoke]
+    steps:
+      - { outcome: busy, code: 486 }
+
+  - name: Echo returns what we say
+    dial: "653"
+    steps:
+      - answered
+      - { play: { tone: 700, duration: 1s } }

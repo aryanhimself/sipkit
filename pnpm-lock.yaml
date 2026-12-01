@@ -259,6 +259,25 @@ importers:
         specifier: ^8.3.5
         version: 8.5.1(@microsoft/api-extractor@7.60.1(@types/node@24.19.2))(jiti@2.7.0)(postcss@8.5.32)(supports-color@8.1.1)(typescript@5.7.3)(yaml@2.9.1)
 
+  packages/test:
+    dependencies:
+      playwright-core:
+        specifier: ^1.49.1
+        version: 1.65.0
+      yaml:
+        specifier: ^2.6.1
+        version: 2.9.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.5
+      sipkit-core:
+        specifier: workspace:*
+        version: link:../core
+      tsup:
+        specifier: ^8.3.5
+        version: 8.5.1(@microsoft/api-extractor@7.60.1(@types/node@22.20.5))(jiti@2.7.0)(postcss@8.5.32)(supports-color@8.1.1)(typescript@5.7.3)(yaml@2.9.1)
+
   packages/ui:
     dependencies:
       class-variance-authority:
@@ -10894,8 +10913,7 @@ snapshots:
 
   yallist@5.0.0: {}
 
-  yaml@2.9.1:
-    optional: true
+  yaml@2.9.1: {}
 
   yargs-parser@21.1.1: {}
 

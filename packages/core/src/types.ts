@@ -853,6 +853,8 @@ export interface SoftphoneApi {
   setVideo?(on: boolean, callId?: CallId): Promise<void>;
   /** Local/remote video streams of the given (or active) call; `{}` without video. */
   getVideoStreams?(callId?: CallId): CallVideoStreams;
+  /** Audio MediaStreams of the given (or active) call (`local` sent, `remote` heard). Optional for other implementations. */
+  getAudioStreams?(callId?: CallId): { local?: MediaStream; remote?: MediaStream };
 
   /**
    * Voicemail list (V2-VM-02; needs `voicemail.api`, see docs/voicemail.md;

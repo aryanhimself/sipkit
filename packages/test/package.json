@@ -1,0 +1,40 @@
+{
+  "name": "sipkit-test",
+  "version": "0.5.0",
+  "description": "Test calls and IVR flows against a real PBX: scripted calls through sipkit in a headless browser, prompt / silence / tone / DTMF checks, flow files, JUnit and HTML reports",
+  "keywords": ["sip", "ivr", "testing", "voip", "asterisk", "webrtc", "dtmf", "call-testing", "sipkit"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aryanhimself/sipkit.git",
+    "directory": "packages/test"
+  },
+  "homepage": "https://github.com/aryanhimself/sipkit/tree/main/packages/test#readme",
+  "bugs": { "url": "https://github.com/aryanhimself/sipkit/issues" },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": { "sipkit-test": "./dist/cli.js" },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "!dist/*.map", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "publishConfig": { "access": "public" },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "playwright-core": "^1.49.1",
+    "yaml": "^2.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "sipkit-core": "workspace:*",
+    "tsup": "^8.3.5"
+  }
+}

@@ -1,3 +1,4 @@
+import { rfc4733Usable } from './session-ops';
 import { describe, expect, it, vi } from 'vitest';
 import { resolveConfig } from '../../config';
 import {
@@ -115,5 +116,24 @@ describe('pickHeaders', () => {
     });
     expect(pickHeaders(['X-Missing'], get)).toBeUndefined();
     expect(pickHeaders([], get)).toBeUndefined();
+  });
+});
+
+describe('rfc4733Usable', () => {
+  const sdp = (lines: string[]) => ['v=0', ...lines].join('\r\n') + '\r\n';
+  it('is false when Opus is paired only with telephone-event/8000 (Asterisk default)', () => {
+    expect(
+      rfc4733Usable(sdp(['m=audio 10022 UDP/TLS/RTP/SAVPF 111 0 8 126', 'a=rtpmap:111 opus/48000/2', 'a=rtpmap:0 PCMU/8000', 'a=rtpmap:126 telephone-event/8000'])),
+    ).toBe(false);
+  });
+  it('is true when the event rate matches the codec', () => {
+    expect(rfc4733Usable(sdp(['m=audio 1 RTP/AVP 0 101', 'a=rtpmap:0 PCMU/8000', 'a=rtpmap:101 telephone-event/8000']))).toBe(true);
+    expect(
+      rfc4733Usable(sdp(['m=audio 1 RTP/AVP 111 110', 'a=rtpmap:111 opus/48000/2', 'a=rtpmap:110 telephone-event/48000'])),
+    ).toBe(true);
+  });
+  it('is false without telephone-event, true when the SDP is unknown', () => {
+    expect(rfc4733Usable(sdp(['m=audio 1 RTP/AVP 0', 'a=rtpmap:0 PCMU/8000']))).toBe(false);
+    expect(rfc4733Usable(undefined)).toBe(true);
   });
 });

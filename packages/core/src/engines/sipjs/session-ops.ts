@@ -68,13 +68,36 @@ export function referAndWait(session: Session, referTo: URI | Session): Promise<
  * SIP INFO application/dtmf-relay, 'auto' tries RFC 2833 then falls back to INFO
  * when the remote did not negotiate telephone-event.
  */
+/**
+ * True when the negotiated SDP lets the browser send RFC 4733 events the far end understands:
+ * a telephone-event at the clock rate of the audio codec in use. Browsers only send events at
+ * the codec's rate, so Opus (48 kHz) with telephone-event/8000 only (common with Asterisk)
+ * means the PBX never sees the keys.
+ */
+export function rfc4733Usable(sdp: string | undefined): boolean {
+  if (!sdp) return true; // unknown: keep the default behaviour
+  const remoteSdp = sdp.replace(/\r/g, '');
+  const audio = /^m=audio \S+ \S+ ([\d ]+)$/m.exec(remoteSdp);
+  if (!audio) return true;
+  const first = audio[1]!.trim().split(/\s+/)[0];
+  const rate = (pt: string) => new RegExp(`^a=rtpmap:${pt} [^/]+/(\\d+)`, 'm').exec(remoteSdp)?.[1];
+  const codecRate = first ? rate(first) : undefined;
+  const eventRates = [...remoteSdp.matchAll(/^a=rtpmap:\d+ telephone-event\/(\d+)/gim)].map((m) => m[1]);
+  if (!eventRates.length) return false;
+  return !codecRate || eventRates.includes(codecRate);
+}
+
 export async function sendDtmf(
   session: Session,
   tones: string,
   mode: 'auto' | 'rfc2833' | 'info',
   signal: AbortSignal,
 ): Promise<void> {
-  if (mode !== 'info') {
+  const remoteSdp = (session as { sessionDescriptionHandler?: { peerConnection?: RTCPeerConnection } }).sessionDescriptionHandler
+    ?.peerConnection?.remoteDescription?.sdp;
+  // 'auto': SIP INFO when the far end cannot receive RFC 4733 at the codec's clock rate.
+  const useRtp = mode === 'rfc2833' || (mode === 'auto' && rfc4733Usable(remoteSdp));
+  if (useRtp) {
     const sdh = webSdh(session);
     if (sdh?.sendDtmf(tones, { duration: 100, interToneGap: 70 })) return;
     if (mode === 'rfc2833') throw new Error('RFC 2833 DTMF not available on this call');

@@ -98,7 +98,8 @@ docker compose ps               # asterisk should be "healthy"
    ```
 
 3. Dial `600`. You should hear the echo prompt.
-4. Open a second browser profile as `1002` and call between them, or register **Zoiper** as `2001` (server `127.0.0.1:5060`, UDP) and call `1001` ↔ `2001`.
+4. Test IVR for `sipkit-test` (packages/test): `650` menu (440 Hz prompt, then 1 = beep, 2 = DTMF 123 played back, 3 = echo, no key = timeout tone), `651` busy, `652` rejected, `653` echo, `654` PBX hangs up after 2 s, `655` rings forever, `656` early media. Tones only, no sound files. Run `packages/test/examples/test-ivr.yaml` against it.
+5. Open a second browser profile as `1002` and call between them, or register **Zoiper** as `2001` (server `127.0.0.1:5060`, UDP) and call `1001` ↔ `2001`.
 
 Useful commands:
 

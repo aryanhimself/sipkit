@@ -29,6 +29,7 @@ Built on [SIP.js](https://sipjs.com) and WebRTC. MIT licensed.
 | [`sipkit-react`](packages/react) | `SoftphoneProvider` + hooks (`useSoftphoneEvents`, `usePhoneStatus`, `useCall`, `useCalls`, `useDevices`, …) | You build your own React UI |
 | [`sipkit-ui`](packages/ui) | Ready-made widget (`Softphone` component), extension points, `<sipkit-phone>` web component, push service worker | You want a finished softphone |
 | [`sipkit-noise`](packages/noise) | AI noise removal (RNNoise in an AudioWorklet) for the outgoing microphone, as a plugin | Users call from noisy places |
+| [`sipkit-test`](packages/test) | Test calls and IVR flows against a real PBX: scripted calls in headless Chromium, prompt / silence / tone / DTMF checks, flow files, CLI, JUnit and HTML reports | Testing your IVR, dial plan and PBX in CI |
 | [`sipkit-engine-native`](packages/engine-native) | Native SIP engine (baresip sidecar over IPC): plain SIP over UDP/TCP/TLS | Desktop shells (Electron) and Node |
 
 ## Install

@@ -637,6 +637,23 @@ export class Softphone implements SoftphoneApi {
     return this.video.getStreams(callId);
   }
 
+  /**
+   * The audio MediaStreams of the given (or active) call: what you send (`local`, after mute /
+   * noise processing) and what you hear (`remote`). For recording, analysis and tests. Not part
+   * of the snapshot; `{}` when the call has no media yet.
+   */
+  getAudioStreams(callId?: CallId): { local?: MediaStream; remote?: MediaStream } {
+    this.assertAlive();
+    const id = callId ?? this.store.get().activeCallId;
+    const record = id ? this.calls.get(id) : undefined;
+    if (!record || !this.engineRunning) return {};
+    try {
+      return this.engine.getMediaStreams(record.engineId);
+    } catch {
+      return {};
+    }
+  }
+
   async reject(callId?: CallId, statusCode?: number): Promise<void> {
     this.assertStarted();
     if (statusCode !== undefined && (!Number.isInteger(statusCode) || statusCode < 300 || statusCode > 699)) {

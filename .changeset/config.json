@@ -8,7 +8,8 @@
       "sipkit-react",
       "sipkit-ui",
       "sipkit-engine-native",
-      "sipkit-noise"
+      "sipkit-noise",
+      "sipkit-test"
     ]
   ],
   "linked": [],
