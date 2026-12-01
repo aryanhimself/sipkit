@@ -1,7 +1,7 @@
 {
   "name": "sipkit-extension",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.6.0",
   "description": "SipKit browser extension (Chrome + Firefox, Manifest V3): hosts the one softphone instance for all tabs",
   "type": "module",
   "scripts": {
