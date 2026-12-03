@@ -46,7 +46,7 @@ const phone = createSoftphone({
 | Prop | Default | |
 | --- | --- | --- |
 | `softphone` | – | Any `SoftphoneApi`. Leave it out when you render inside `<SoftphoneProvider>`. |
-| `layout` | `'compact'` | `'compact'` is a 320–420px widget, 640px tall (override with `--sipkit-height`). `'full'` fills its container and shows the phone, tabs and panels side by side. |
+| `layout` | `'compact'` | `'compact'` is a 320–420px widget, 640px tall (override with `--sipkit-height`). `'full'` fills its container and shows the phone, tabs and panels side by side. `'embedded'` shows the compact screens with no frame, filling the container edge to edge (an iframe, a CRM side panel). |
 | `theme` | `'system'` | `'light'`, `'dark'` or `'system'` (follows `prefers-color-scheme` live). Users can switch it from the menu or Settings. |
 | `brandColor` | – | Shorthand for `themeTokens={{ primary }}`. |
 | `themeTokens` | – | Runtime token overrides, e.g. `{ primary: '#0a7', radius: '0.5rem', dark: { primary: '#3dd6a0' } }`. See [docs/theming.md](../../docs/theming.md). |
@@ -54,18 +54,18 @@ const phone = createSoftphone({
 | `contacts` | `[]` | Extra contacts, merged with the `contacts` plugin. |
 | `hotkeys` | `true` | `true` means shortcuts work while focus is in the widget. `'global'` means anywhere on the page. `false` turns them off. |
 | `toaster` | `true` | Shows `notification` events as toasts. Also respects `config.showToasts`. |
-| `showLogin` | `true` | Shows the sign-in form while unregistered or after a failed registration. |
+| `showLogin` | `true` | Shows the sign-in form while unregistered or after a failed registration. With `false` (your app supplies the credentials) a Connect screen shows the connection state, the failure reason and a Connect button instead; it never asks for credentials. Neither screen ever hides a live call. |
 | `persistHistory` | `true` | The built-in history recorder stores calls in localStorage. It is only used when no `call-history` plugin is installed. |
 | `defaultTab`, `onTabChange` | – | Tab ids: `phone`, `history`, `contacts`, `settings`, or an extension tab id. |
 | `onIncomingCall`, `onAnswered`, `onCallEnded`, `onStatusChange`, … | – | Event callbacks, the same as `useSoftphoneEvents` from sipkit-react ([docs](https://github.com/aryanhimself/sipkit/blob/main/docs/events.md)). |
 | `windowEvents` | `false` | Also dispatch every event on `window` (`sipkit:call:incoming`, …). |
-| `pictureInPicture` | `true` | Floating call window (Chrome / Edge): Pop out button, and it opens by itself on tab switch during a call ([docs](https://github.com/aryanhimself/sipkit/blob/main/docs/call-alerts.md)). |
+| `pictureInPicture` | `true` | Floating call window (Chrome / Edge): Pop out button, and it opens by itself on tab switch during a call ([docs](https://github.com/aryanhimself/sipkit/blob/main/docs/call-alerts.md)). Not offered inside an iframe, where browsers refuse to open it. |
 | `microphoneHelp` | – | `{ blocked, onAllow }` when mic access is granted elsewhere (e.g. a browser extension's options page). |
 
 Config the UI reads:
 
 - `config.brandName`: shown in the header and used as the region label.
-- `config.disabledFeatures`: case-insensitive. Accepted keys are `history`, `contacts`, `settings`, `conference` (hides Add call and Merge) and `transfer`.
+- `config.disabledFeatures`: case-insensitive. Accepted keys are `history`, `contacts`, `settings`, `conference` (hides Add call and Merge), `transfer`, `dnd` and `sign-out` (hides Sign out in the account menu; Reconnect stays). With `settings` disabled, choices the user saved in Settings earlier (dial prefix, line count, audio processing, mute mode) are not applied: your config is the only source.
 - `config.defaultTransferType`, `config.maxLines`, `config.autoAnswer`, `config.rejectOnBusy` and `config.showToasts`.
 - `config.disableHangup`: hides every way to end or decline a call (hang up / decline buttons, the Esc key, conference End and per-party hang up, the floating window, and Decline on call alerts). Answer, hold, transfer, mute and the keypad stay. `softphone.hangup()` / `reject()` still work for your app, and calls still end when the other side hangs up. Web component: `disable-hangup`.
 - `config.ringtoneUrl`, `config.ringbackUrl`, `config.ringAllOutputs`: your own ring sounds (built-in tone as fallback, works offline) and ringing on every speaker. Web component: `ringtone-url`, `ringback-url`, `ring-all-outputs`.
@@ -219,7 +219,7 @@ table, the `themeTokens` prop / `theme-tokens` attribute and the contrast rules 
 **Attributes:**
 
 - Config: `username`, `password`, `auth-username`, `display-name`, `ws-url` (comma-separated for failover), `domain`, `tech-prefix`, `brand-name`, `auto-register`, `auto-answer`, `max-lines`, `disabled-features`, `log-level`, `window-events`, `disable-hangup`, `ringtone-url`, `ringback-url`, `ring-all-outputs`.
-- UI: `theme`, `layout`, `brand-color`, `theme-tokens` (JSON, see [docs/theming.md](../../docs/theming.md)), `hotkeys`.
+- UI: `theme`, `layout` (`compact`, `full` or `embedded`), `brand-color`, `theme-tokens` (JSON, see [docs/theming.md](../../docs/theming.md)), `hotkeys`, `show-login` (`false` when the page supplies the credentials).
 
 Changing a config attribute calls `updateConfig`.
 
@@ -244,6 +244,16 @@ Changing a config attribute calls `updateConfig`.
   window.addEventListener('sipkit:call:ended', (e) => hideBanner(e.detail.call.id));
 </script>
 ```
+
+**Embedding in an app that signs the phone in** (a CRM or contact-center page in an iframe):
+
+```html
+<sipkit-phone layout="embedded" show-login="false"
+  disabled-features="settings,sign-out,dnd,contacts"></sipkit-phone>
+```
+
+The phone fills the frame, shows a Connect screen instead of a login form when it is offline, and
+leaves signing in and out, dialing rules and presence to your app.
 
 **Factory resolution**, in this order:
 

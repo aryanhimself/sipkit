@@ -9,7 +9,12 @@ import type {
 import type { HistoryStore } from './history-store';
 
 export type SoftphoneTheme = 'light' | 'dark' | 'system';
-export type SoftphoneLayout = 'compact' | 'full';
+/**
+ * 'compact': the phone as a framed 320–420px card. 'full': phone, tabs and panels side by side.
+ * 'embedded': the compact screens with no frame, filling their container edge to edge (an iframe,
+ * a CRM side panel).
+ */
+export type SoftphoneLayout = 'compact' | 'full' | 'embedded';
 
 export interface ConsultPair {
   originalId: string;
