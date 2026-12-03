@@ -12,7 +12,7 @@ import {
 import { HistoryIcon, LayoutGridIcon, MessagesSquareIcon, PhoneIcon, SettingsIcon, UsersIcon, VoicemailIcon } from 'lucide-react';
 import { bridgeEventsToWindow, isVoicemailListEnabled } from 'sipkit-core';
 import { Direction } from 'radix-ui';
-import type { Call, SoftphoneApi } from 'sipkit-core';
+import type { Call, RegistrationState, SoftphoneApi } from 'sipkit-core';
 import {
   SoftphoneProvider,
   isIncomingRinging,
@@ -65,6 +65,7 @@ import { Dialpad } from '@/features/dialpad';
 import { IncomingCallCard } from '@/features/incoming-call-card';
 import { LineSwitcher } from '@/features/line-switcher';
 import { LoginForm } from '@/features/login-form';
+import { ConnectScreen } from '@/features/connect-screen';
 import { Settings } from '@/features/settings';
 import { StatusBar } from '@/features/status-bar';
 import { SoftphoneToaster } from '@/features/toaster';
@@ -78,7 +79,10 @@ import { PushPrompt } from '@/features/push';
 export interface SoftphoneProps extends SoftphoneEventHandlers {
   /** Softphone instance. Omit when rendering inside a <SoftphoneProvider>. */
   softphone?: SoftphoneApi;
-  /** 'compact' (320–420px widget, default) or 'full' (fills its container, multi-column). */
+  /**
+   * 'compact' (320–420px card, default), 'full' (fills its container, multi-column) or
+   * 'embedded' (the compact screens, no frame, filling the container edge to edge).
+   */
   layout?: SoftphoneLayout;
   /**
    * 'light', 'dark' or 'system' (follows `prefers-color-scheme` live). The user
@@ -117,7 +121,11 @@ export interface SoftphoneProps extends SoftphoneEventHandlers {
   hotkeys?: boolean | 'global';
   /** Render the toast area for `notification` events. Default true. */
   toaster?: boolean;
-  /** Show the login form when not registered. Default true. */
+  /**
+   * Show the login form when not registered. Default true. With false (the host app supplies
+   * the credentials), a Connect screen with the connection state and the failure reason is
+   * shown instead; it never asks for a username or password.
+   */
   showLogin?: boolean;
   /** Persist the built-in call history in localStorage. Default true. */
   persistHistory?: boolean;
@@ -263,14 +271,19 @@ function SoftphoneView({
   // ---- window events (sipkit:* CustomEvents on window) ----------------------------
   useEffect(() => (windowEvents ? bridgeEventsToWindow(api) : undefined), [api, windowEvents]);
 
-  // ---- saved dialing preferences (Settings → Dialing) -----------------------
+  // ---- saved preferences (Settings → Dialing, Audio, Calls) ----------------------
+  // Only while Settings is shown: with it turned off the host's config is the only source, so a
+  // choice the user saved earlier (a dial prefix, a line count) cannot apply where they cannot
+  // see or undo it.
+  const settingsShown = isFeatureEnabled(cfg, 'settings');
   useEffect(() => {
+    if (!settingsShown) return;
     applySavedDialPrefs(api)
       .then(() => applySavedAudioPrefs(api))
       .then(() => applySavedCallPrefs(api))
       .then(() => applySavedMuteMode(api))
       .catch(() => undefined);
-  }, [api, cfg.username]);
+  }, [api, cfg.username, settingsShown]);
 
   // ---- UI state -------------------------------------------------------------
   const [dialValue, setDialValue] = useState('');
@@ -455,8 +468,14 @@ function SoftphoneView({
 
   // ---- views ---------------------------------------------------------------------
   const reg = snapshot.registration.state;
-  const loginView =
-    showLogin && (reg === 'failed' || reg === 'unregistered' || (reg === 'idle' && !cfg.username));
+  // Last settled registration state: while (re)connecting, the screen that was shown stays.
+  const settledRef = useRef<RegistrationState>('idle');
+  if (reg !== 'connecting' && reg !== 'registering') settledRef.current = reg;
+  const offline = reg === 'failed' || reg === 'unregistered' || reg === 'idle';
+  // A live call is never hidden behind the login or Connect screen (the transport can drop mid-call).
+  const loginView = showLogin && calls.length === 0 && (reg === 'failed' || reg === 'unregistered' || (reg === 'idle' && !cfg.username));
+  const connectView =
+    !showLogin && calls.length === 0 && (offline || settledRef.current !== 'registered');
 
   const ctx = renderContext();
   const phoneView = (
@@ -526,7 +545,9 @@ function SoftphoneView({
               'sipkit-phone relative isolate flex flex-col overflow-hidden bg-background text-foreground',
               full
                 ? 'h-full min-h-[560px] w-full rounded-xl border'
-                : 'h-[var(--sipkit-height,640px)] max-h-[100dvh] w-full max-w-[420px] min-w-[320px] rounded-2xl border shadow-xl',
+                : layout === 'embedded'
+                  ? 'h-full min-h-0 w-full min-w-0'
+                  : 'h-[var(--sipkit-height,640px)] max-h-[100dvh] w-full max-w-[420px] min-w-[320px] rounded-2xl border shadow-xl',
               className,
             )}
             style={rootStyle}
@@ -543,7 +564,7 @@ function SoftphoneView({
             >
             <CallAnnouncer onFailure={setFailure} />
             <StatusBar actions={slots.headerActions?.(ctx)} />
-            {!loginView && <PushPrompt />}
+            {!loginView && !connectView && <PushPrompt />}
 
             {loginView ? (
               <ScrollArea className="min-h-0 flex-1">
@@ -552,6 +573,8 @@ function SoftphoneView({
                   footer={slots.loginFooter?.({ api })}
                 />
               </ScrollArea>
+            ) : connectView ? (
+              <ConnectScreen footer={slots.loginFooter?.({ api })} />
             ) : full ? (
               <div
                 className={cn(

@@ -19,6 +19,7 @@ import { DndToggle, VoicemailBadge } from '@/features/voicemail';
 import { useI18n, useT } from '@/i18n/context';
 import type { MessageKey } from '@/i18n/en';
 import { cn } from '@/lib/utils';
+import { isFeatureEnabled } from '@/lib/features';
 
 const PILL: Record<RegistrationState, { label: MessageKey; dot: string; text: string }> = {
   idle: { label: 'registration.idle', dot: 'bg-muted-foreground/60', text: 'text-muted-foreground' },
@@ -164,7 +165,7 @@ export function StatusBar({ className, actions }: StatusBarProps) {
           >
             <RefreshCwIcon aria-hidden /> {t('menu.reconnect')}
           </DropdownMenuItem>
-          {signedIn && (
+          {signedIn && isFeatureEnabled(api.config, 'sign-out') && (
             <DropdownMenuItem
               variant="destructive"
               onSelect={() => {

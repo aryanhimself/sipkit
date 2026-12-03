@@ -174,6 +174,15 @@ export const en = {
   'login.domain': 'SIP domain',
   'login.submit': 'Sign in',
   'login.submitting': 'Signing in…',
+  'connect.label': 'Connection',
+  'connect.title': 'Not connected',
+  'connect.subtitle': 'This phone is not connected to the phone system.',
+  'connect.notConfigured': 'This phone has no account yet. Ask your administrator to set it up.',
+  'connect.connectingTitle': 'Connecting…',
+  'connect.connectingSubtitle': 'Connecting to the phone system.',
+  'connect.unreachable': 'Cannot reach the phone system. Check the network connection, then try again.',
+  'connect.button': 'Connect',
+  'connect.connecting': 'Connecting…',
 
   // --- history --------------------------------------------------------------
   'history.emptyTitle': 'No recent calls',

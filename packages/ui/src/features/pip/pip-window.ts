@@ -15,7 +15,17 @@ interface DocumentPipApi {
 
 export function documentPip(): DocumentPipApi | undefined {
   const api = (globalThis as { documentPictureInPicture?: DocumentPipApi }).documentPictureInPicture;
-  return api && typeof api.requestWindow === 'function' ? api : undefined;
+  if (!api || typeof api.requestWindow !== 'function') return undefined;
+  // The browser opens the window only for a top-level page; in an iframe requestWindow() throws.
+  return inFrame() ? undefined : api;
+}
+
+function inFrame(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true; // reading a cross-origin parent throws: that is a frame too
+  }
 }
 
 export function isPipSupported(): boolean {
