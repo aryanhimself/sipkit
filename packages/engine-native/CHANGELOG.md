@@ -1,5 +1,11 @@
 # sipkit-engine-native
 
+## 0.6.1
+
+### Patch Changes
+
+- sipkit-core@0.6.1
+
 ## 0.6.0
 
 ### Patch Changes

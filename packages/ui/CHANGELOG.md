@@ -1,5 +1,13 @@
 # sipkit-ui
 
+## 0.6.1
+
+### Patch Changes
+
+- ed73f11: A page or the popup connected to the browser extension no longer pushes its own saved settings (dial prefix, voice processing, lines, mute mode) when it opens. The extension keeps them for every window; each origin's saved copy could be older and overwrote newer changes made in another window.
+  - sipkit-core@0.6.1
+  - sipkit-react@0.6.1
+
 ## 0.6.0
 
 ### Patch Changes
