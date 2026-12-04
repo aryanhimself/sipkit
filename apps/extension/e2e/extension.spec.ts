@@ -171,3 +171,17 @@ test('AI noise removal assets load and the wasm compiles under the extension CSP
   // The Options page offers the switch.
   await expect(page.locator('input[name="noiseRemoval"]')).toBeVisible();
 });
+
+test("a page's older saved settings do not overwrite the extension's", async ({ ext }) => {
+  // The page saved "noise suppression off" earlier (its own origin's copy)…
+  const page = await openAttached(ext.context);
+  await page.evaluate(() => localStorage.setItem('sipkit:audio-prefs:1001', JSON.stringify({ noiseSuppression: false })));
+  // …and on reload it must not push that copy to the extension, which keeps the settings.
+  await page.reload();
+  await expect(page.getByTestId('instance-role')).toHaveAttribute('data-role', 'extension');
+  await expect(page.getByTestId('registration-pill')).toHaveAttribute('data-state', 'registered');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__softphone?.config.audioProcessing?.noiseSuppression)).toBe(true);
+  const stored = await ext.sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings?.preferences);
+  expect(stored?.audioProcessing?.noiseSuppression).not.toBe(false);
+});

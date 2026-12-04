@@ -44,6 +44,7 @@ import { createHistoryStore, type HistoryStore } from '@/history-store';
 import { applySavedDialPrefs } from '@/lib/dial-prefs';
 import { applySavedAudioPrefs, applySavedMuteMode } from '@/lib/audio-prefs';
 import { applySavedCallPrefs, useAutoPopOut } from '@/lib/call-prefs';
+import { whenSettingsAreMine } from '@/lib/prefs-owner';
 import { CallPipProvider } from '@/features/pip/call-pip';
 import { MicrophoneAccess, MicrophoneHelpContext, type MicrophoneHelp } from '@/features/audio-settings';
 import { createI18n, I18nContext } from '@/i18n/context';
@@ -264,13 +265,18 @@ function SoftphoneView({
   useEffect(() => (windowEvents ? bridgeEventsToWindow(api) : undefined), [api, windowEvents]);
 
   // ---- saved dialing preferences (Settings → Dialing) -----------------------
-  useEffect(() => {
-    applySavedDialPrefs(api)
-      .then(() => applySavedAudioPrefs(api))
-      .then(() => applySavedCallPrefs(api))
-      .then(() => applySavedMuteMode(api))
-      .catch(() => undefined);
-  }, [api, cfg.username]);
+  // Not when the browser extension keeps the settings: this window's saved copy may be older.
+  useEffect(
+    () =>
+      whenSettingsAreMine(api, () => {
+        applySavedDialPrefs(api)
+          .then(() => applySavedAudioPrefs(api))
+          .then(() => applySavedCallPrefs(api))
+          .then(() => applySavedMuteMode(api))
+          .catch(() => undefined);
+      }),
+    [api, cfg.username],
+  );
 
   // ---- UI state -------------------------------------------------------------
   const [dialValue, setDialValue] = useState('');
