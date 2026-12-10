@@ -1,5 +1,11 @@
 # sipkit-core
 
+## 0.7.1
+
+### Patch Changes
+
+- Republishes 0.7.0 as 0.7.1. Only `sipkit-core` 0.7.0 reached npm; `sipkit-react`, `sipkit-ui`, `sipkit-engine-native`, `sipkit-noise` and `sipkit-test` 0.7.0 were never released. There are no code changes since 0.7.0: install 0.7.1 of every package.
+
 ## 0.7.0
 
 ### Minor Changes

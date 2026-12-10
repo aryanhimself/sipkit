@@ -1,5 +1,12 @@
 # sipkit-react
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies
+  - sipkit-core@0.7.1
+
 ## 0.7.0
 
 ### Patch Changes
