@@ -7,9 +7,9 @@ over a message channel, plus three possible hosts for the real instance.
 
 | Order | Host | Where the instance runs | Transport | When |
 |---|---|---|---|---|
-| 1 | **Extension host** | sipkit browser extension (Chrome offscreen document, Firefox background page) | `MessagePort` handed over by the content script, then `chrome.runtime` ports | Extension installed and this origin allowed. See [browser-extension.md](browser-extension.md) |
-| 2 | **Web host (leader tab)** | One same-origin tab, elected with the Web Locks API | `BroadcastChannel` (other tabs), in-memory loopback (the leader's own UI) | No extension, `navigator.locks` and `BroadcastChannel` available |
-| 3 | **Plain local instance** | This tab | none | `instance.mode: 'local'` (the default), or no Web Locks / BroadcastChannel |
+| 1 | **Extension host** | sipkit browser extension (Chrome offscreen document, Firefox background page) | `MessagePort` handed over by the content script, then `chrome.runtime` ports | Extension installed and this origin allowed (modes `'auto'`, the default, and `'shared'`). See [browser-extension.md](browser-extension.md) |
+| 2 | **Web host (leader tab)** | One same-origin tab, elected with the Web Locks API | `BroadcastChannel` (other tabs), in-memory loopback (the leader's own UI) | Mode `'shared'` only: no extension, `navigator.locks` and `BroadcastChannel` available |
+| 3 | **Plain local instance** | This tab | none | `instance.mode: 'local'`, mode `'auto'` without the extension, or no Web Locks / BroadcastChannel |
 
 ```
            ┌──────────── extension installed ────────────┐      ┌──────── no extension ─────────┐
@@ -27,24 +27,43 @@ UIs never know which host they use: `sipkit-ui`, the React hooks and the
 
 ## Turning it on
 
+Create the phone with `createSharedSoftphone()` instead of `createSoftphone()`. With the default
+`instance.mode: 'auto'` that is all: when the extension is installed and allows the site, the
+page attaches to its instance; otherwise the page gets its own instance, as with
+`createSoftphone()`.
+
 ```ts
 import { createSharedSoftphone, createSoftphone, callHistoryPlugin } from 'sipkit-core';
 
 const softphone = await createSharedSoftphone({
-  config: { ...credentials, instance: { mode: 'shared', preferExtension: true } },
-  // Used only when this tab has to host the instance (leader or plain local).
+  config: credentials, // instance.mode 'auto' by default
+  // Used only when this tab has to host the instance (no extension, leader, or plain local).
   createLocal: (config) => createSoftphone({ config, plugins: [callHistoryPlugin()] }),
+  // Optional: why the extension did not take over ('not-installed', 'origin-not-allowed', 'no-welcome', …).
+  onExtensionFallback: (reason) => console.info('own softphone:', reason),
 });
-// softphone.role: 'extension' | 'leader' | 'client' | 'local'
+// 'role' in softphone: attached ('extension') or shared ('leader' | 'client'); otherwise the local instance.
 <Softphone softphone={softphone} />;
 ```
 
-The web component does the same by itself when `config.instance.mode` is `'shared'`
-(default factory). Config (`instance`, all optional):
+`createSoftphone()` on its own always creates a local instance and never looks for the
+extension.
+
+The `<sipkit-phone>` web component does the same by itself (default factory) unless
+`config.instance.mode` is `'local'`.
+
+**Why a page did not attach.** In `'auto'` mode the page attaches only when the extension's
+content script runs on it: the content script marks `<html data-sipkit-extension>` at
+document_start, so a page without the extension starts at once instead of waiting for the
+handshake. When the extension is there but does not take over (the site is not in its allowed
+sites, or its instance did not answer), the page logs a `[sipkit]` console warning with the
+reason and calls `onExtensionFallback`.
+
+Config (`instance`, all optional):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `mode` | `'local'` | `'shared'` enables hosts 1 and 2 |
+| `mode` | `'auto'` | `'auto'`: host 1 when the extension runs on the page, else 3. `'shared'`: hosts 1 and 2 (leader tab without the extension). `'local'`: always 3 |
 | `preferExtension` | `true` | Try the extension first |
 | `extensionTimeoutMs` | `400` | How long to wait for the content script's `ext:ack` (a missing extension costs at most this on page load) |
 | `extensionWelcomeTimeoutMs` | `5000` | How long to wait for the extension instance once it answered |

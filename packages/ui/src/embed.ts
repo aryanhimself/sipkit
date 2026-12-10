@@ -147,10 +147,11 @@ export async function loadCoreFactory(): Promise<SoftphoneFactory | undefined> {
       config,
       plugins,
     });
-  // `config.instance.mode: 'shared'`: one instance per browser (extension, else a leader tab). docs/shared-instance.md
+  // One instance per browser (docs/shared-instance.md): `instance.mode` 'auto' (default) uses the extension's
+  // when it runs on this page, 'shared' also falls back to a leader tab, 'local' always creates one here.
   const shared = mod['createSharedSoftphone'];
   return (config) =>
-    config.instance?.mode === 'shared' && typeof shared === 'function'
+    config.instance?.mode !== 'local' && typeof shared === 'function'
       ? (shared as (o: { config: SoftphoneConfigInput; createLocal: typeof createLocal }) => Promise<SoftphoneApi>)({
           config,
           createLocal,

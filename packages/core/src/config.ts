@@ -342,14 +342,16 @@ export const configSchema = z.object({
   /**
    * One softphone per browser (docs/shared-instance.md, docs/browser-extension.md).
    * Read by `createSharedSoftphone()` and the `<sipkit-phone>` default factory:
-   * 'local' (default) = this page owns its own instance, as before;
-   * 'shared' = use the browser extension's instance when installed
-   * (`preferExtension`), else elect one leader tab per origin (Web Locks) that
-   * runs the instance while the other tabs are remote clients (BroadcastChannel).
+   * 'auto' (default) = use the browser extension's instance when the extension
+   * is installed and allows this site, else this page owns its own instance;
+   * 'shared' = the extension's instance when installed (`preferExtension`),
+   * else elect one leader tab per origin (Web Locks) that runs the instance
+   * while the other tabs are remote clients (BroadcastChannel);
+   * 'local' = this page always owns its own instance.
    */
   instance: z
     .object({
-      mode: z.enum(['local', 'shared']).default('local'),
+      mode: z.enum(['auto', 'local', 'shared']).default('auto'),
       /** Try the sipkit browser extension first. */
       preferExtension: z.boolean().default(true),
       /** How long to wait for the extension's content script to answer the handshake (ms). */

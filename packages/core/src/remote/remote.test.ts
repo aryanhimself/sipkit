@@ -5,12 +5,14 @@ import { resolveConfig } from '../config';
 import type { SoftphoneApi } from '../types';
 import {
   EXTENSION_BRIDGE_NS,
+  EXTENSION_PRESENCE_ATTRIBUTE,
   MessagePortTransport,
   RemoteSoftphone,
   connectExtension,
   createCdrLog,
   createLoopbackPair,
   createSharedSoftphone,
+  isExtensionPresent,
   isExtensionWindowMessage,
   parseClientMessage,
   parseHostMessage,
@@ -239,12 +241,14 @@ interface FakeWindow {
   onPost(fn: (data: unknown, ports: unknown[]) => void): void;
 }
 
-function fakeWindow(origin = 'https://crm.example.com'): FakeWindow {
+/** `present`: the extension's content script marked the page (EXTENSION_PRESENCE_ATTRIBUTE). */
+function fakeWindow(origin = 'https://crm.example.com', present = false): FakeWindow {
   const listeners = new Set<(e: MessageEvent) => void>();
   const posted: FakeWindow['posted'] = [];
   const postHooks: ((d: unknown, p: unknown[]) => void)[] = [];
   const win = {
     location: { origin },
+    document: { documentElement: { hasAttribute: (name: string) => present && name === EXTENSION_PRESENCE_ATTRIBUTE } },
     addEventListener: (_t: string, l: (e: MessageEvent) => void) => listeners.add(l),
     removeEventListener: (_t: string, l: (e: MessageEvent) => void) => listeners.delete(l),
     postMessage: (data: unknown, _origin: string, ports: unknown[] = []) => {
@@ -309,7 +313,20 @@ describe('extension handshake', () => {
       if (isExtensionWindowMessage(data) && data.type === 'ext:hello')
         (ports[0] as MessagePort).postMessage({ ns: EXTENSION_BRIDGE_NS, v: 1, type: 'ext:refused', reason: 'origin-not-allowed' });
     });
-    expect(await connectExtension({ window: fw.win, clientId: 'c1', timeoutMs: 500 })).toBeNull();
+    const reasons: string[] = [];
+    expect(await connectExtension({ window: fw.win, clientId: 'c1', timeoutMs: 500, onUnavailable: (r) => reasons.push(r) })).toBeNull();
+    expect(reasons).toEqual(['origin-not-allowed']);
+    restore();
+  });
+
+  it("reports 'no-answer' when nothing acks, and reads the presence marker", async () => {
+    const restore = useNodeChannels();
+    const reasons: string[] = [];
+    expect(await connectExtension({ window: fakeWindow().win, clientId: 'c1', timeoutMs: 20, onUnavailable: (r) => reasons.push(r) })).toBeNull();
+    expect(reasons).toEqual(['no-answer']);
+    expect(isExtensionPresent(fakeWindow().win)).toBe(false);
+    expect(isExtensionPresent(fakeWindow(undefined, true).win)).toBe(true);
+    expect(isExtensionPresent({} as Window)).toBe(false);
     restore();
   });
 
@@ -391,9 +408,76 @@ function fakeChannels(): (name: string) => ChannelLike {
 }
 
 describe('createSharedSoftphone', () => {
+  const g = globalThis as unknown as { MessageChannel: unknown };
+  const useNodeChannels = () => {
+    const original = g.MessageChannel;
+    g.MessageChannel = NodeMessageChannel;
+    return () => {
+      g.MessageChannel = original;
+    };
+  };
+  /** A fake content script: ack every hello and serve `softphone`, or refuse with `refuse`. */
+  const fakeContentScript = (fw: FakeWindow, softphone: SoftphoneApi | null, refuse?: string) =>
+    fw.onPost((data, ports) => {
+      if (!isExtensionWindowMessage(data) || data.type !== 'ext:hello') return;
+      const port = ports[0] as MessagePort;
+      if (refuse || !softphone) {
+        port.postMessage({ ns: EXTENSION_BRIDGE_NS, v: 1, type: 'ext:refused', reason: refuse ?? 'unavailable' });
+        return;
+      }
+      port.postMessage({ ns: EXTENSION_BRIDGE_NS, v: 1, type: 'ext:ack' });
+      serveSoftphone(softphone, new MessagePortTransport(port), { host: { kind: 'extension', engine: 'fake' } });
+    });
+
   it("mode 'local' returns the local instance", async () => {
     const local = { tag: 'local' } as unknown as SoftphoneApi;
-    expect(await createSharedSoftphone({ config: {}, createLocal: () => local })).toBe(local);
+    const fw = fakeWindow(undefined, true);
+    const result = await createSharedSoftphone({ config: { instance: { mode: 'local' } }, createLocal: () => local, env: { window: fw.win } });
+    expect(result).toBe(local);
+    expect(fw.posted).toHaveLength(0);
+  });
+
+  it("mode 'auto' (default) without the extension creates the local instance at once, quietly", async () => {
+    const local = { tag: 'local' } as unknown as SoftphoneApi;
+    const fw = fakeWindow();
+    const reasons: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const result = await createSharedSoftphone({ config: {}, createLocal: () => local, env: { window: fw.win }, onExtensionFallback: (r) => reasons.push(r) });
+    expect(result).toBe(local);
+    expect(fw.posted).toHaveLength(0); // no handshake, no wait
+    expect(reasons).toEqual(['not-installed']);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("mode 'auto' attaches to the extension's instance when it runs on the page", async () => {
+    const restore = useNodeChannels();
+    const { softphone } = await createTestSoftphone();
+    const fw = fakeWindow(undefined, true);
+    fakeContentScript(fw, softphone);
+    const createLocal = vi.fn();
+    const result = (await createSharedSoftphone({ config: {}, createLocal, env: { window: fw.win } })) as SharedSoftphone;
+    expect(result.role).toBe('extension');
+    expect(createLocal).not.toHaveBeenCalled();
+    expect(result.getSnapshot().registration.state).toBe('registered');
+    await result.destroy();
+    restore();
+  });
+
+  it("mode 'auto' falls back to its own instance and warns when the extension refuses the site", async () => {
+    const restore = useNodeChannels();
+    const local = { tag: 'local' } as unknown as SoftphoneApi;
+    const fw = fakeWindow(undefined, true);
+    fakeContentScript(fw, null, 'origin-not-allowed');
+    const reasons: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const result = await createSharedSoftphone({ config: {}, createLocal: () => local, env: { window: fw.win }, onExtensionFallback: (r) => reasons.push(r) });
+    expect(result).toBe(local);
+    expect(reasons).toEqual(['origin-not-allowed']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('allowed sites');
+    warn.mockRestore();
+    restore();
   });
 
   it('falls back to a local instance without Web Locks', async () => {
