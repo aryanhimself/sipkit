@@ -44,6 +44,7 @@ import { createHistoryStore, type HistoryStore } from '@/history-store';
 import { applySavedDialPrefs } from '@/lib/dial-prefs';
 import { applySavedAudioPrefs, applySavedMuteMode } from '@/lib/audio-prefs';
 import { applySavedCallPrefs, useAutoPopOut } from '@/lib/call-prefs';
+import { whenSettingsAreMine } from '@/lib/prefs-owner';
 import { CallPipProvider } from '@/features/pip/call-pip';
 import { MicrophoneAccess, MicrophoneHelpContext, type MicrophoneHelp } from '@/features/audio-settings';
 import { createI18n, I18nContext } from '@/i18n/context';
@@ -274,15 +275,18 @@ function SoftphoneView({
   // ---- saved preferences (Settings → Dialing, Audio, Calls) ----------------------
   // Only while Settings is shown: with it turned off the host's config is the only source, so a
   // choice the user saved earlier (a dial prefix, a line count) cannot apply where they cannot
-  // see or undo it.
+  // see or undo it. And not when the browser extension keeps the settings: this window's saved
+  // copy may be older.
   const settingsShown = isFeatureEnabled(cfg, 'settings');
   useEffect(() => {
-    if (!settingsShown) return;
-    applySavedDialPrefs(api)
-      .then(() => applySavedAudioPrefs(api))
-      .then(() => applySavedCallPrefs(api))
-      .then(() => applySavedMuteMode(api))
-      .catch(() => undefined);
+    if (!settingsShown) return undefined;
+    return whenSettingsAreMine(api, () => {
+      applySavedDialPrefs(api)
+        .then(() => applySavedAudioPrefs(api))
+        .then(() => applySavedCallPrefs(api))
+        .then(() => applySavedMuteMode(api))
+        .catch(() => undefined);
+    });
   }, [api, cfg.username, settingsShown]);
 
   // ---- UI state -------------------------------------------------------------
