@@ -1,5 +1,31 @@
 # sipkit-ui
 
+## 0.7.0
+
+### Minor Changes
+
+- bf3647e: The browser extension now takes over the phone without opt-in.
+
+  - `instance.mode` has a new default, `'auto'`: `createSharedSoftphone()` and the `<sipkit-phone>` web component attach to the sipkit extension's instance when the extension runs on the page, so a reload or navigation keeps calls, registration, mute and DND. Without the extension the page runs its own instance, as before, with no handshake wait (the content script marks `<html data-sipkit-extension>`). `'shared'` (extension, else a leader tab) and `'local'` (always this page) are unchanged.
+  - When the extension is installed but does not take over (site not allowed, no answer), the page logs a `[sipkit]` console warning with the reason. `createSharedSoftphone({ onExtensionFallback })` receives it too.
+  - `connectExtension({ onUnavailable })` reports why no extension connected; `isExtensionPresent()` and `EXTENSION_PRESENCE_ATTRIBUTE` are exported.
+
+- c27c9c2: Phones that a host app signs in (CRM and contact-center embeds).
+
+  - `layout="embedded"`: the compact screens with no frame, filling the container edge to edge (an iframe or a side panel). `compact` and `full` are unchanged.
+  - `showLogin={false}` (web component: `show-login="false"`) now shows a Connect screen instead of the dialpad while offline: the connection state, the failure reason and a Connect button. It never asks for a username or password. While an established registration reconnects, the phone stays on screen.
+  - A live call is never hidden behind the login form or the Connect screen when the transport drops.
+  - `disabledFeatures: ['sign-out']` hides Sign out in the account menu. Reconnect stays.
+  - With `settings` disabled, choices saved earlier in Settings (dial prefix, line count, audio processing, mute mode) no longer apply over the host config.
+  - The floating call window is not offered inside an iframe, where browsers refuse to open it.
+
+### Patch Changes
+
+- ed73f11: A page or the popup connected to the browser extension no longer pushes its own saved settings (dial prefix, voice processing, lines, mute mode) when it opens. The extension keeps them for every window; each origin's saved copy could be older and overwrote newer changes made in another window.
+- Updated dependencies [bf3647e]
+  - sipkit-core@0.7.0
+  - sipkit-react@0.7.0
+
 ## 0.6.0
 
 ### Patch Changes
