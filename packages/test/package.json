@@ -1,6 +1,6 @@
 {
   "name": "sipkit-test",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Test calls and IVR flows against a real PBX: scripted calls through sipkit in a headless browser, prompt / silence / tone / DTMF checks, flow files, JUnit and HTML reports",
   "keywords": [
     "sip",
