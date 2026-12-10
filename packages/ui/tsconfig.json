@@ -8,6 +8,7 @@
       "@/*": ["./src/*"],
       "sipkit-core": ["../core/dist/index.d.ts", "../core/src/index.ts"],
       "sipkit-core/testing": ["../core/dist/testing/index.d.ts", "../core/src/testing/index.ts"],
+      "sipkit-core/remote": ["../core/dist/remote/index.d.ts", "../core/src/remote/index.ts"],
       "sipkit-react": ["../react/src/index.ts"],
       "sipkit-react/testing": ["../react/src/testing/index.ts"]
     }

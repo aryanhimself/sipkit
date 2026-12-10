@@ -145,6 +145,42 @@ test.describe('browser extension hosts the softphone (mock engine)', () => {
   });
 });
 
+test('a <sipkit-phone> in an iframe of another site attaches by default (instance mode auto)', async ({ ext, baseURL }) => {
+  const { context } = ext;
+  const port = new URL(baseURL!).port;
+  // Top page on 127.0.0.1 (not an allowed site in the settings); the phone page inside it on localhost (allowed).
+  const top = `http://127.0.0.1:${port}/__crm-shell.html`;
+  const frameUrl = `http://localhost:${port}/__phone-embed.html`;
+  await context.route(top, (route) =>
+    route.fulfill({ contentType: 'text/html', body: `<!doctype html><h1>CRM shell</h1><iframe src="${frameUrl}" width="420" height="640"></iframe>` }),
+  );
+  // No instance config and no factory: the default web component factory, default mode 'auto'.
+  await context.route(frameUrl, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><html><body><sipkit-phone id="phone" layout="embedded"></sipkit-phone><script src="/sipkit.iife.js"></script></body></html>',
+    }),
+  );
+  const page = await context.newPage();
+  await page.goto(top);
+  const frame = page.frameLocator('iframe');
+  await expect.poll(() => page.frame({ url: frameUrl }) !== null).toBe(true);
+  const embedded = page.frame({ url: frameUrl })!;
+  await expect.poll(() => embedded.evaluate(() => document.documentElement.hasAttribute('data-sipkit-extension'))).toBe(true);
+  await expect
+    .poll(() => embedded.evaluate(() => (document.getElementById('phone') as unknown as { softphone?: { role?: string } }).softphone?.role))
+    .toBe('extension');
+  // Signed in through the extension's account: no login form, the shared instance is registered.
+  await expect
+    .poll(() =>
+      embedded.evaluate(
+        () => (document.getElementById('phone') as unknown as { softphone?: { getSnapshot(): { registration: { state: string } } } }).softphone?.getSnapshot().registration.state,
+      ),
+    )
+    .toBe('registered');
+  await expect(frame.locator('sipkit-phone')).toBeVisible();
+});
+
 base('without the extension the page falls back to its own instance', async ({ page }) => {
   await page.goto(SHARED);
   // No extension answered: this tab leads the web host and runs a local instance.

@@ -10,6 +10,7 @@ import {
   SECRETS_KEY,
   SETTINGS_KEY,
   isAllowedUrl,
+  isPreapprovedOrigin,
   originOf,
   sanitizeSecrets,
   sanitizeSettings,
@@ -73,9 +74,10 @@ export async function savePreferences(patch: SoftphoneConfigInput, apply: () => 
 const PENDING_PREFIX = 'sipkit:pending-provision:';
 
 /**
- * A client asked to provision credentials. Extension pages are trusted. A web
- * page must be approved once by the user ("connect this site"); until then
- * the request is parked and an approval window opens.
+ * A client asked to provision credentials. Extension pages are trusted, and so
+ * are the sites the build names (`SIPKIT_EXT_ORIGINS`). Any other web page must
+ * be approved once by the user ("connect this site"); until then the request
+ * is parked and an approval window opens.
  */
 export async function handleProvision(
   origin: string,
@@ -84,7 +86,7 @@ export async function handleProvision(
   apply: () => Promise<void>,
 ): Promise<void> {
   const settings = await getSettings();
-  if (!trusted && !settings.approvedOrigins.includes(origin)) {
+  if (!trusted && !settings.approvedOrigins.includes(origin) && !isPreapprovedOrigin(origin)) {
     await chrome.storage.session.set({ [PENDING_PREFIX + origin]: pickProvisioning(patch) });
     await chrome.windows
       .create({ url: chrome.runtime.getURL(`approve.html?origin=${encodeURIComponent(origin)}`), type: 'popup', width: 440, height: 360 })
@@ -117,9 +119,13 @@ export function isExtensionSender(sender: chrome.runtime.MessageSender): boolean
   return Boolean(sender.url?.startsWith(chrome.runtime.getURL(''))) && sender.id === chrome.runtime.id;
 }
 
-/** Browser-reported origin of a content-script sender (never page-controlled). */
+/**
+ * Browser-reported origin of a content-script sender (never page-controlled).
+ * The sender's own frame counts, not the tab's top page: the content script
+ * runs in iframes too.
+ */
 export function senderOrigin(sender: chrome.runtime.MessageSender): string {
-  return sender.origin && sender.origin !== 'null' ? sender.origin : originOf(sender.tab?.url ?? sender.url ?? '');
+  return sender.origin && sender.origin !== 'null' ? sender.origin : originOf(sender.url ?? sender.tab?.url ?? '');
 }
 
 /** May this sender attach as a client? Extension pages always; web pages when their URL matches the allow-list. */
@@ -127,7 +133,8 @@ export function isAllowedClient(sender: chrome.runtime.MessageSender, settings: 
   if (sender.id !== chrome.runtime.id) return { ok: false, origin: '', trusted: false };
   if (isExtensionSender(sender)) return { ok: true, origin: originOf(sender.url ?? '') || 'extension', trusted: true };
   const origin = senderOrigin(sender);
-  const url = sender.tab?.url ?? sender.url ?? `${origin}/`;
+  // The frame that connected (an embedded softphone may sit in an iframe of another site).
+  const url = sender.url ?? sender.tab?.url ?? `${origin}/`;
   return { ok: Boolean(origin) && isAllowedUrl(url, settings.allowedOrigins), origin, trusted: false };
 }
 
@@ -150,6 +157,8 @@ export async function syncContentScripts(): Promise<void> {
   await chrome.scripting.unregisterContentScripts({ ids: [DYNAMIC_ID] }).catch(() => undefined);
   if (!granted.length) return;
   await chrome.scripting
-    .registerContentScripts([{ id: DYNAMIC_ID, matches: granted, js: ['content.js'], runAt: 'document_start', persistAcrossSessions: true }])
+    .registerContentScripts([
+      { id: DYNAMIC_ID, matches: granted, js: ['content.js'], runAt: 'document_start', allFrames: true, persistAcrossSessions: true },
+    ])
     .catch(() => undefined);
 }

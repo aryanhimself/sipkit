@@ -45,15 +45,24 @@ click-to-call (links, context menu, omnibox), keyboard shortcuts and an options 
   practice; when the page is unloaded while idle, the next client or event recreates it and it
   registers again. A call in progress keeps the page busy. If this proves unreliable for a
   deployment, open the popup as a pinned window (notification click does that) to hold it.
-- **Pages** use `createSharedSoftphone()` or the web component with
-  `instance: { mode: 'shared' }`. The handshake below finds the extension; if it answers, the
-  page does **not** create its own UA.
+- **Pages** use `createSharedSoftphone()` or the `<sipkit-phone>` web component. With the default
+  `instance.mode: 'auto'` nothing else is needed: the handshake below finds the extension; if it
+  answers, the page does **not** create its own UA. Without the extension the page runs its own
+  instance. If the extension is installed but does not take over (site not allowed, no answer),
+  the page logs a `[sipkit]` warning with the reason. See
+  [shared-instance.md](shared-instance.md#turning-it-on).
+- **Iframes.** The content script runs in every frame (`all_frames`), so a phone embedded in an
+  iframe attaches too. The frame's **own** URL must be allowed; the top page does not matter
+  (the host checks the browser-reported URL of the connecting frame, not the tab's).
 - **The popup** is just another client: the standard `<Softphone>` widget on a
   `RemoteSoftphone` over a runtime port. Several tabs and the popup can be attached at once; all
   mirror the same state and commands from any of them act on the one instance.
 
 ### Handshake (page ↔ content script)
 
+0. At document_start the content script sets `data-sipkit-extension="<version>"` on `<html>`.
+   Mode `'auto'` only starts the handshake when it sees this marker (a page without the
+   extension pays no wait). It is a hint only; trust comes from the checks below.
 1. The page posts `{ ns: 'sipkit/extension', v: 1, type: 'ext:hello', clientId }` on
    its own window, transferring a fresh `MessagePort` (core `connectExtension()`).
 2. The content script accepts it only if `event.source === window`, `event.origin` is the page's
@@ -92,7 +101,12 @@ are never written to disk. Two ways to set the account:
   pass (servers, username, password, `authUsername`, display name, domain, `registerHeaders`,
   transport). The first time an origin provisions, the extension opens a **"Connect this
   site?"** window; until the user allows it the request fails with `APPROVAL_REQUIRED`.
-  Approved origins are listed (and removable) in Options. Prefer short-lived tokens through
+  Approved origins are listed (and removable) in Options. **Sites the build names in
+  `SIPKIT_EXT_ORIGINS` are pre-approved**: your own CRM signs the extension in with no window
+  (opt out with `SIPKIT_EXT_PREAPPROVE=false`). The default localhost build pre-approves
+  nothing, and any-host patterns (`<all_urls>`, `*://*/*`) never pre-approve. So logging in to
+  your app is the only login: the page hands its credentials to the extension, and the
+  extension, the popup and every other tab use them. Prefer short-lived tokens through
   `registerHeaders: ['Authorization: Bearer <token>']` (core `registerHeaders`, see
   [architecture.md](architecture.md#security-model)) so the CRM can hand over a fresh token on
   every page load and no password is stored at all.
@@ -111,8 +125,8 @@ same grant. Do this before the first real call (the mock engine needs no microph
 | Threat | Mitigation |
 |---|---|
 | A random website attaches and controls or watches the softphone | Content script only on allow-listed match patterns (build-time defaults + user-added, each needing an optional host permission). The host re-checks the **browser-reported** sender origin / tab URL of every runtime port (`isAllowedClient`). Unknown origins get `ext:refused` |
-| A website plants credentials (account takeover, toll fraud through our PBX account, or redirecting the agent to a hostile PBX) | Provisioning needs the per-origin "Connect this site" approval; only credential/transport keys are accepted |
-| Other frames / windows (iframes, openers) spoof the handshake | `event.source === window` and same-origin checks; traffic then uses a private `MessagePort` instead of window broadcasts |
+| A website plants credentials (account takeover, toll fraud through our PBX account, or redirecting the agent to a hostile PBX) | Provisioning needs the per-origin "Connect this site" approval, except for the specific sites the build names (`SIPKIT_EXT_ORIGINS`, never any-host patterns); only credential/transport keys are accepted |
+| Other frames / windows (iframes, openers) spoof the handshake | `event.source === window` and same-origin checks; traffic then uses a private `MessagePort` instead of window broadcasts. Each frame is allowed (or not) by its own URL, so a foreign iframe inside an allowed page is refused, and an allowed page inside another site is accepted |
 | Scripts on an allowed page | They run in the same realm as the page's own softphone code and could drive a local instance anyway, so they are inside the trust boundary of that origin. They still cannot read secrets (not in snapshot/config), call non-whitelisted methods, start/stop the instance or flood it (30 commands/s) |
 | Other extensions | Their content scripts can see the page's `ext:hello` like any page script; same answer as above. They cannot connect to our runtime ports (`sender.id` check) or read our storage |
 | Malformed or hostile messages (from a page or a compromised content-script world) | Every hop validates envelope, type and arguments (`parseClientMessage`, `validateCommand`, `parseHostMessage`); extra arguments are refused; strings are length-limited |
@@ -186,7 +200,9 @@ E2E_PORT=5197 pnpm --filter sipkit-extension test:e2e   # Playwright with the un
 
 Build-time environment: `SIPKIT_EXT_ORIGINS` (comma-separated match patterns of the CRM, e.g.
 `https://crm.example.com/*`), `SIPKIT_EXT_SOFTPHONE_URL` (the "Open CRM" page),
-`SIPKIT_EXT_GECKO_ID` (Firefox add-on id, default `sipkit@sipkit.dev`). CI
+`SIPKIT_EXT_GECKO_ID` (Firefox add-on id, default `sipkit@sipkit.dev`),
+`SIPKIT_EXT_PREAPPROVE` (`false` to ask "Connect this site?" on the `SIPKIT_EXT_ORIGINS` sites
+too). CI
 (`.github/workflows/extension.yml`) reads them from repository variables and uploads both
 zips.
 
@@ -208,8 +224,10 @@ Temporary Add-on* → `apps/extension/dist/firefox/manifest.json`.
   the page (`CALL` badge); **the page reloads during the call and the call is still up with the
   same call id and a running timer**; navigating away and back leaves it unchanged; a second
   tab mirrors it and mute there shows everywhere; hang-up syncs page ↔ popup in both
-  directions; a `tel:` link on another page dials on the extension instance; and without the
-  extension the page falls back to its own instance.
+  directions; a `tel:` link on another page dials on the extension instance; a
+  `<sipkit-phone>` with no instance config, in an iframe of a site that is not allowed itself,
+  attaches (mode `'auto'`, frame-URL check); and without the extension the page falls back to
+  its own instance.
 
 ### Firefox: manual test
 

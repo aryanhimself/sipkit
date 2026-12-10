@@ -2,14 +2,16 @@
  * One softphone per browser (docs/shared-instance.md):
  *
  * 1. Extension host: the sipkit browser extension runs the instance; this
- *    page is a remote client (`instance.preferExtension`).
+ *    page is a remote client (`instance.preferExtension`). In mode 'auto'
+ *    (the default) this is the only shared host: without the extension the
+ *    page runs its own instance.
  * 2. Web host: same-origin tabs elect a leader with the Web Locks API. The
  *    leader runs the real instance; other tabs are remote clients over
  *    BroadcastChannel. When the leader closes or reloads, the lock passes
  *    to another tab, which creates the instance (calling `resume()` when the
  *    instance has one) and the clients reattach.
- * 3. Plain local instance: `instance.mode: 'local'`, or no Web Locks /
- *    BroadcastChannel.
+ * 3. Plain local instance: `instance.mode: 'local'`, mode 'auto' without the
+ *    extension, or no Web Locks / BroadcastChannel.
  */
 import { resolveConfig, type ResolvedConfig, type SoftphoneConfigInput } from '../config';
 import type { SoftphoneApi, Unsubscribe } from '../types';
@@ -20,7 +22,7 @@ import {
   webFrame,
   type ChannelLike,
 } from './broadcast';
-import { connectExtension } from './extension-client';
+import { connectExtension, isExtensionPresent, type ExtensionUnavailableReason } from './extension-client';
 import { createCdrLog, serveSoftphone, type CdrLog, type RemoteHostSession } from './host';
 import { parseClientMessage, pickProvisioning, type RemoteHostInfo } from './protocol';
 import { RemoteSoftphone } from './remote-softphone';
@@ -28,6 +30,15 @@ import { createLoopbackPair } from './transport';
 
 /** Which host the shared softphone currently uses. */
 export type SharedRole = 'extension' | 'leader' | 'client' | 'local';
+
+/**
+ * Why this page did not attach to the extension's instance:
+ * `'not-installed'` (no extension content script on this page),
+ * `'disabled'` (`preferExtension: false`), `'origin-not-allowed'` (the
+ * extension does not allow this site), `'no-welcome'` (it answered but its
+ * instance did not), or another handshake reason.
+ */
+export type ExtensionFallbackReason = 'not-installed' | 'disabled' | 'no-welcome' | ExtensionUnavailableReason;
 
 /** Optional restore step a local instance may offer (reload continuity, see docs/shared-instance.md). */
 export interface ResumableSoftphone extends SoftphoneApi {
@@ -52,6 +63,12 @@ export interface CreateSharedSoftphoneOptions {
   };
   /** Called whenever the role changes (also once with the first role). */
   onRoleChange?: (role: SharedRole) => void;
+  /**
+   * Called when this page could not attach to the extension and hosts (or
+   * looks for) an instance itself. When the extension is installed on the
+   * page, a console warning with the reason is logged too.
+   */
+  onExtensionFallback?: (reason: ExtensionFallbackReason) => void;
 }
 
 /** What `createSharedSoftphone` returns in shared mode: a remote client that can also lead. */
@@ -67,9 +84,31 @@ function randomId(): string {
   return (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
+const FALLBACK_HINTS: Record<string, string> = {
+  'origin-not-allowed': "this site is not in the extension's allowed sites (add it in the extension's Options, or build the extension with SIPKIT_EXT_ORIGINS)",
+  'no-welcome': "the extension's softphone did not answer in time",
+  'no-answer': 'the extension did not answer the handshake',
+};
+
+function reportFallback(options: CreateSharedSoftphoneOptions, win: Window | undefined, reason: ExtensionFallbackReason): void {
+  try {
+    options.onExtensionFallback?.(reason);
+  } catch {
+    /* listener errors must not break startup */
+  }
+  // Only worth a warning when the extension is here but did not take over: that is a setup problem.
+  if (reason === 'not-installed' || reason === 'disabled' || !isExtensionPresent(win)) return;
+  console.warn(
+    `[sipkit] The sipkit extension is installed, but this page runs its own softphone: ${FALLBACK_HINTS[reason] ?? reason}. ` +
+      'Calls on this page end when it reloads. See docs/browser-extension.md.',
+  );
+}
+
 /**
- * Create the softphone for this page according to `config.instance`.
- * Mode 'local' (default) simply returns `createLocal(config)`.
+ * Create the softphone for this page according to `config.instance`:
+ * 'auto' (default) attaches to the extension's instance when the extension
+ * runs on this page, else returns `createLocal(config)`; 'shared' also falls
+ * back to a leader tab; 'local' always returns `createLocal(config)`.
  */
 export async function createSharedSoftphone(options: CreateSharedSoftphoneOptions): Promise<SoftphoneApi | SharedSoftphone> {
   let cfg: ResolvedConfig;
@@ -78,26 +117,41 @@ export async function createSharedSoftphone(options: CreateSharedSoftphoneOption
   } catch {
     return options.createLocal(options.config);
   }
-  if (cfg.instance.mode !== 'shared') return options.createLocal(options.config);
+  const mode = cfg.instance.mode;
+  if (mode === 'local') return options.createLocal(options.config);
 
   const win = options.env?.window ?? (typeof window !== 'undefined' ? window : undefined);
   const clientId = randomId();
 
   // 1. Extension host.
+  let reason: ExtensionFallbackReason = 'disabled';
   if (cfg.instance.preferExtension && win) {
-    const conn = await connectExtension({ window: win, clientId, timeoutMs: cfg.instance.extensionTimeoutMs });
-    if (conn) {
-      const remote = makeShared(new RemoteSoftphone({ clientId, initialConfig: options.config }), 'extension');
-      try {
-        await remote.connect(conn.transport, { timeoutMs: cfg.instance.extensionWelcomeTimeoutMs });
-        await provisionIfNeeded(remote, options.config);
-        return remote;
-      } catch {
-        remote.disconnect();
-        /* fall through to the web host */
+    // 'auto' runs for every page by default: skip the handshake wait when no content script marked the page.
+    if (mode === 'auto' && !isExtensionPresent(win)) reason = 'not-installed';
+    else {
+      const conn = await connectExtension({
+        window: win,
+        clientId,
+        timeoutMs: cfg.instance.extensionTimeoutMs,
+        onUnavailable: (r) => {
+          reason = r === 'no-answer' && !isExtensionPresent(win) ? 'not-installed' : r;
+        },
+      });
+      if (conn) {
+        const remote = makeShared(new RemoteSoftphone({ clientId, initialConfig: options.config }), 'extension');
+        try {
+          await remote.connect(conn.transport, { timeoutMs: cfg.instance.extensionWelcomeTimeoutMs });
+          await provisionIfNeeded(remote, options.config);
+          return remote;
+        } catch {
+          remote.disconnect();
+          reason = 'no-welcome';
+        }
       }
     }
   }
+  reportFallback(options, win, reason);
+  if (mode === 'auto') return options.createLocal(options.config);
 
   // 2. Web host (leader tab).
   const locks = options.env?.locks !== undefined ? options.env.locks : ((globalThis.navigator as Navigator | undefined)?.locks as unknown as LocksLike | undefined);

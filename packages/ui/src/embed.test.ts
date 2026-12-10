@@ -108,6 +108,30 @@ describe('<sipkit-phone>', () => {
     await waitFor(() => expect(destroy).toHaveBeenCalled());
   });
 
+  it('show-login="false" shows the Connect screen, and layout="embedded" drops the frame', async () => {
+    const { factory } = mockFactory();
+    const el = document.createElement('sipkit-phone');
+    el.factory = factory;
+    el.setAttribute('username', '1001');
+    el.setAttribute('password', 'wrong');
+    el.setAttribute('ws-url', 'wss://pbx.example.com/ws');
+    el.setAttribute('show-login', 'false');
+    el.setAttribute('layout', 'embedded');
+    el.setAttribute('disabled-features', 'settings,sign-out');
+    document.body.appendChild(el);
+    const shadow = el.shadowRoot!;
+    await waitFor(() => expect(shadow.querySelector('[role="alert"]')?.textContent).toContain('403'));
+    expect(shadow.querySelector('section[aria-label="Connection"]')).toBeTruthy();
+    expect(shadow.querySelector('form')).toBeNull();
+    const root = shadow.querySelector<HTMLElement>('.sipkit-phone')!;
+    expect(root.dataset.layout).toBe('embedded');
+    expect(root.className).not.toContain('max-w-[420px]');
+
+    // Without show-login="false" the login form comes back.
+    el.removeAttribute('show-login');
+    await waitFor(() => expect(shadow.querySelector('form')).toBeTruthy());
+  });
+
   it('switches language with the reactive locale attribute and messages property', async () => {
     const { factory } = mockFactory();
     const el = document.createElement('sipkit-phone');

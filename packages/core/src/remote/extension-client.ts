@@ -11,11 +11,39 @@
  * Content scripts load at document_start, but the page may still post before
  * it listens; the content script then posts `ext:announce` and the page
  * retries once with a new port.
+ *
+ * The content script also marks `<html>` with {@link EXTENSION_PRESENCE_ATTRIBUTE}
+ * as soon as it loads, so a page can tell "no extension here" without waiting
+ * for the handshake to time out ({@link isExtensionPresent}).
  */
 import { MessagePortTransport, type RemoteTransport } from './transport';
 
 export const EXTENSION_BRIDGE_NS = 'sipkit/extension';
 export const EXTENSION_BRIDGE_VERSION = 1;
+
+/**
+ * Attribute the extension's content script puts on `<html>` at document_start.
+ * Only a hint (a page could set it too): it decides whether waiting for the
+ * handshake is worth it, never whether the extension is trusted.
+ */
+export const EXTENSION_PRESENCE_ATTRIBUTE = 'data-sipkit-extension';
+
+/** Is the extension's content script running on this page (see {@link EXTENSION_PRESENCE_ATTRIBUTE})? */
+export function isExtensionPresent(win?: Window): boolean {
+  try {
+    const w = win ?? (typeof window !== 'undefined' ? window : undefined);
+    return Boolean(w?.document?.documentElement?.hasAttribute(EXTENSION_PRESENCE_ATTRIBUTE));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why {@link connectExtension} resolved null: `'no-answer'` (nothing acked in
+ * time), `'unsupported'` (no window / MessageChannel), or the reason the
+ * content script refused with (`'origin-not-allowed'`, `'unavailable'`, …).
+ */
+export type ExtensionUnavailableReason = 'no-answer' | 'unsupported' | 'origin-not-allowed' | 'unavailable' | (string & {});
 
 /** Window-level handshake messages (no data beyond these fields). */
 export type ExtensionWindowMessage =
@@ -47,6 +75,8 @@ export interface ConnectExtensionOptions {
   /** Wait this long for `ext:ack` (default 400 ms). */
   timeoutMs?: number;
   clientId: string;
+  /** Called (before the promise resolves null) with the reason no extension connected. */
+  onUnavailable?: (reason: ExtensionUnavailableReason) => void;
 }
 
 export interface ExtensionConnection {
@@ -60,18 +90,22 @@ export interface ExtensionConnection {
  */
 export function connectExtension(options: ConnectExtensionOptions): Promise<ExtensionConnection | null> {
   const win = options.window ?? (typeof window !== 'undefined' ? window : undefined);
-  if (!win || typeof MessageChannel === 'undefined') return Promise.resolve(null);
+  if (!win || typeof MessageChannel === 'undefined') {
+    options.onUnavailable?.('unsupported');
+    return Promise.resolve(null);
+  }
   const origin = win.location.origin;
   return new Promise((resolve) => {
     let done = false;
     let attempts = 0;
     let channel: MessageChannel | null = null;
 
-    const finish = (result: ExtensionConnection | null) => {
+    const finish = (result: ExtensionConnection | null, reason?: ExtensionUnavailableReason) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       win.removeEventListener('message', onWindowMessage);
+      if (!result) options.onUnavailable?.(reason ?? 'no-answer');
       resolve(result);
     };
 
@@ -89,7 +123,7 @@ export function connectExtension(options: ConnectExtensionOptions): Promise<Exte
         ch.port1.onmessage = null;
         if (data.type === 'ext:refused') {
           ch.port1.close();
-          finish(null);
+          finish(null, typeof data.reason === 'string' && data.reason ? data.reason.slice(0, 64) : 'refused');
           return;
         }
         // Extension present: hand the port (with any queued welcome) to a transport.
@@ -112,7 +146,7 @@ export function connectExtension(options: ConnectExtensionOptions): Promise<Exte
     win.addEventListener('message', onWindowMessage);
     const timer = setTimeout(() => {
       channel?.port1.close();
-      finish(null);
+      finish(null, 'no-answer');
     }, options.timeoutMs ?? 400);
     hello();
   });

@@ -7,6 +7,7 @@ import type { SoftphoneConfigInput } from 'sipkit-core';
 import { pickPreferences } from 'sipkit-core/remote';
 
 declare const __SIPKIT_DEFAULT_ORIGINS__: string[] | undefined;
+declare const __SIPKIT_PREAPPROVED_ORIGINS__: string[] | undefined;
 declare const __SIPKIT_SOFTPHONE_URL__: string | undefined;
 
 export type EngineChoice = 'sipjs' | 'mock';
@@ -60,6 +61,30 @@ export const DEFAULT_ORIGINS: string[] =
   typeof __SIPKIT_DEFAULT_ORIGINS__ !== 'undefined' && Array.isArray(__SIPKIT_DEFAULT_ORIGINS__)
     ? __SIPKIT_DEFAULT_ORIGINS__
     : ['http://localhost/*', 'http://127.0.0.1/*'];
+
+/**
+ * Sites the build names explicitly (`SIPKIT_EXT_ORIGINS`): your own CRM. They may
+ * sign the extension in without the "Connect this site?" approval. Empty for
+ * the default localhost build, and when built with `SIPKIT_EXT_PREAPPROVE=false`.
+ */
+export const PREAPPROVED_ORIGINS: string[] =
+  typeof __SIPKIT_PREAPPROVED_ORIGINS__ !== 'undefined' && Array.isArray(__SIPKIT_PREAPPROVED_ORIGINS__)
+    ? __SIPKIT_PREAPPROVED_ORIGINS__
+    : [];
+
+/**
+ * Is `origin` (scheme://host[:port]) covered by one of `patterns`? Approval is
+ * per origin, so the patterns' paths are ignored. Patterns for every host
+ * (`<all_urls>`, any-host patterns) never pre-approve: those sites still have to ask.
+ */
+export function isPreapprovedOrigin(origin: string, patterns: string[] = PREAPPROVED_ORIGINS): boolean {
+  if (!origin || originOf(origin) !== origin) return false;
+  return patterns.some((p) => {
+    const m = PATTERN.exec(p);
+    if (!m || m[2] === '*') return false;
+    return matchesPattern(`${origin}/`, p.replace(/^([^:]+:\/\/[^/]+)\/.*$/, '$1/*'));
+  });
+}
 
 export function defaultSettings(): Settings {
   return {

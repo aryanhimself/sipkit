@@ -10,6 +10,9 @@
  *   SIPKIT_EXT_ORIGINS      comma-separated match patterns of pages that may attach
  *                        (static content script + host permissions).
  *                        Default: http://localhost/*,http://127.0.0.1/*
+ *                        Sites named here are also pre-approved to sign the
+ *                        extension in (no "Connect this site?" window).
+ *   SIPKIT_EXT_PREAPPROVE   set to "false" to ask for approval on those sites too
  *   SIPKIT_EXT_SOFTPHONE_URL  page opened by "Open CRM" (default empty)
  *   SIPKIT_EXT_GECKO_ID     Firefox add-on id (default sipkit@sipkit.dev)
  */
@@ -36,6 +39,8 @@ const origins = (process.env.SIPKIT_EXT_ORIGINS || 'http://localhost/*,http://12
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
+// Only sites the build names explicitly are trusted to sign in; the localhost default is not.
+const preapproved = process.env.SIPKIT_EXT_ORIGINS && process.env.SIPKIT_EXT_PREAPPROVE !== 'false' ? origins : [];
 const softphoneUrl = process.env.SIPKIT_EXT_SOFTPHONE_URL || '';
 const geckoId = process.env.SIPKIT_EXT_GECKO_ID || 'sipkit@sipkit.dev';
 
@@ -43,6 +48,7 @@ const define = {
   __BROWSER__: JSON.stringify(target),
   __SIPKIT_EXT_VERSION__: JSON.stringify(pkg.version),
   __SIPKIT_DEFAULT_ORIGINS__: JSON.stringify(origins),
+  __SIPKIT_PREAPPROVED_ORIGINS__: JSON.stringify(preapproved),
   __SIPKIT_SOFTPHONE_URL__: JSON.stringify(softphoneUrl),
   'process.env.NODE_ENV': JSON.stringify('production'),
 };
@@ -143,7 +149,7 @@ const manifest = {
   permissions: ['storage', 'notifications', 'contextMenus', 'scripting', ...(target === 'chrome' ? ['offscreen'] : [])],
   host_permissions: origins,
   optional_host_permissions: ['*://*/*'],
-  content_scripts: [{ matches: origins, js: ['content.js'], run_at: 'document_start', all_frames: false }],
+  content_scripts: [{ matches: origins, js: ['content.js'], run_at: 'document_start', all_frames: true }],
   omnibox: { keyword: 'call' },
   commands: {
     'answer-call': { suggested_key: { default: 'Alt+Shift+A' }, description: '__MSG_cmdAnswer__' },

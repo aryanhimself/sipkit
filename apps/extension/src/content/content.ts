@@ -8,10 +8,14 @@
  *    host restarts, reconnect and let the new `welcome` resync the page.
  * 2. Click-to-call: with the setting on, trusted clicks on tel:/sip:/callto:
  *    links dial on the extension's instance instead of navigating.
+ *
+ * Runs in every frame (`all_frames`), so a softphone embedded in an iframe
+ * attaches too; each frame is checked against the allow-list by its own URL.
  */
 import {
   EXTENSION_BRIDGE_NS,
   EXTENSION_BRIDGE_VERSION,
+  EXTENSION_PRESENCE_ATTRIBUTE,
   isExtensionWindowMessage,
   isRemoteMessage,
 } from 'sipkit-core/remote';
@@ -26,7 +30,27 @@ if (!flag.__sipkitSoftphoneContent) {
   main();
 }
 
+/**
+ * Mark `<html>` so the page knows, without waiting for a handshake, that the
+ * extension runs here (`instance.mode: 'auto'`). At document_start the root
+ * element may not exist yet; set it as soon as it does.
+ */
+function markPresence(): void {
+  const version = chrome.runtime.getManifest().version;
+  const mark = () => {
+    if (!document.documentElement) return false;
+    document.documentElement.setAttribute(EXTENSION_PRESENCE_ATTRIBUTE, version);
+    return true;
+  };
+  if (mark()) return;
+  const observer = new MutationObserver(() => {
+    if (mark()) observer.disconnect();
+  });
+  observer.observe(document, { childList: true });
+}
+
 function main(): void {
+  markPresence();
   let settings: Settings | null = null;
   const settingsReady = chrome.storage.local
     .get(SETTINGS_KEY)

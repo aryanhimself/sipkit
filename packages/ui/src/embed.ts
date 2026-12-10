@@ -9,6 +9,8 @@
  *   <sipkit-phone username="1001" password="…" ws-url="wss://pbx:8089/ws" brand-name="Acme"></sipkit-phone>
  *
  * Config: attributes (see ATTRIBUTE_MAP) and/or the `config` property (merged on top).
+ * Layout: `layout="compact|full|embedded"` (embedded fills the element edge to edge, no frame).
+ * Login: `show-login="false"` when the page supplies the credentials (a Connect screen instead).
  * Theme: `theme="light|dark|system"`, `brand-color`, `theme-tokens='{"primary":"#0a7"}'`
  * (JSON) and/or the `themeTokens` property, or `--sipkit-*` CSS variables on the element.
  * Language: `locale="ne"` attribute (reactive; 'auto' = browser), `messages` property for
@@ -58,7 +60,7 @@ const ATTRIBUTE_MAP = {
   'ringback-url': 'ringbackUrl',
 } as const satisfies Record<string, keyof SoftphoneConfigInput>;
 
-const UI_ATTRIBUTES = ['theme', 'layout', 'brand-color', 'theme-tokens', 'hotkeys', 'locale'] as const;
+const UI_ATTRIBUTES = ['theme', 'layout', 'brand-color', 'theme-tokens', 'hotkeys', 'locale', 'show-login'] as const;
 
 type ConfigAttr = keyof typeof ATTRIBUTE_MAP;
 
@@ -145,10 +147,11 @@ export async function loadCoreFactory(): Promise<SoftphoneFactory | undefined> {
       config,
       plugins,
     });
-  // `config.instance.mode: 'shared'`: one instance per browser (extension, else a leader tab). docs/shared-instance.md
+  // One instance per browser (docs/shared-instance.md): `instance.mode` 'auto' (default) uses the extension's
+  // when it runs on this page, 'shared' also falls back to a leader tab, 'local' always creates one here.
   const shared = mod['createSharedSoftphone'];
   return (config) =>
-    config.instance?.mode === 'shared' && typeof shared === 'function'
+    config.instance?.mode !== 'local' && typeof shared === 'function'
       ? (shared as (o: { config: SoftphoneConfigInput; createLocal: typeof createLocal }) => Promise<SoftphoneApi>)({
           config,
           createLocal,
@@ -426,7 +429,9 @@ export class SipkitPhoneElement extends BaseElement {
       createElement(Softphone, {
         softphone: this.api,
         theme: ['light', 'dark', 'system'].includes(theme) ? theme : 'system',
-        layout: layout === 'full' ? 'full' : 'compact',
+        layout: layout === 'full' || layout === 'embedded' ? layout : 'compact',
+        // show-login="false": the page supplies the credentials; a Connect screen replaces the login form.
+        showLogin: this.getAttribute('show-login') !== 'false',
         brandColor: this.getAttribute('brand-color') ?? undefined,
         themeTokens,
         hotkeys: hotkeysAttr === 'global' ? 'global' : hotkeysAttr !== 'false',

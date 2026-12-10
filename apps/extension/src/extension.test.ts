@@ -5,6 +5,7 @@ import {
   buildConfig,
   isAllowedUrl,
   isConfigured,
+  isPreapprovedOrigin,
   isValidMatchPattern,
   matchesPattern,
   originOf,
@@ -12,6 +13,7 @@ import {
   sanitizeSettings,
 } from './shared/settings';
 import { badgeFor, isMissed } from './background/controller';
+import { isAllowedClient } from './background/common';
 import { RuntimePortTransport, type HostSummary } from './shared/ext';
 import { createExtensionHost, summarize } from './host/host';
 
@@ -85,6 +87,38 @@ describe('settings', () => {
     expect(cfg.instance).toEqual({ mode: 'local' });
     expect(isConfigured(s, secrets)).toBe(true);
     expect(isConfigured(s, sanitizeSecrets({}))).toBe(false);
+  });
+
+  it('pre-approves only the sites the build names, per origin, never every host', () => {
+    const crm = ['https://crm.example.com/app/*', 'https://*.agents.example.com/*'];
+    expect(isPreapprovedOrigin('https://crm.example.com', crm)).toBe(true); // path ignored: approval is per origin
+    expect(isPreapprovedOrigin('https://eu.agents.example.com', crm)).toBe(true);
+    expect(isPreapprovedOrigin('http://crm.example.com', crm)).toBe(false);
+    expect(isPreapprovedOrigin('https://evil.example.com', crm)).toBe(false);
+    expect(isPreapprovedOrigin('https://crm.example.com/app', crm)).toBe(false); // not an origin
+    expect(isPreapprovedOrigin('https://crm.example.com', ['<all_urls>', '*://*/*'])).toBe(false);
+    expect(isPreapprovedOrigin('http://localhost')).toBe(false); // default build: nothing pre-approved
+  });
+
+  it('checks the frame that connects, not the top page (embedded softphones in iframes)', () => {
+    vi.stubGlobal('chrome', {
+      i18n: { getMessage: (k: string) => k, getUILanguage: () => 'en' },
+      runtime: { id: 'ext', getURL: (path: string) => `chrome-extension://ext/${path}` },
+    });
+    const settings = sanitizeSettings({ allowedOrigins: ['https://phone.example.com/*'] });
+    const frame = (url: string, top: string) =>
+      ({ id: 'ext', url, origin: new URL(url).origin, tab: { url: top } }) as unknown as chrome.runtime.MessageSender;
+    // Allowed phone page embedded in another site: allowed.
+    expect(isAllowedClient(frame('https://phone.example.com/embed', 'https://crm.other.com/'), settings)).toMatchObject({
+      ok: true,
+      origin: 'https://phone.example.com',
+      trusted: false,
+    });
+    // Foreign iframe inside an allowed page: refused.
+    expect(isAllowedClient(frame('https://ads.example.net/x', 'https://phone.example.com/'), settings).ok).toBe(false);
+    // Another extension: refused.
+    expect(isAllowedClient({ ...frame('https://phone.example.com/', 'https://phone.example.com/'), id: 'other' }, settings).ok).toBe(false);
+    vi.stubGlobal('chrome', { i18n: { getMessage: (k: string) => k, getUILanguage: () => 'en' } });
   });
 });
 
