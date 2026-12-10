@@ -23,6 +23,7 @@ export function workspaceAliases(): Alias[] {
       ? []
       : [
           { find: /^sipkit-core\/testing$/, replacement: r('../core/src/testing/index.ts') },
+          { find: /^sipkit-core\/remote$/, replacement: r('../core/src/remote/index.ts') },
           { find: /^sipkit-core$/, replacement: r('../core/src/index.ts') },
         ]),
   ];
