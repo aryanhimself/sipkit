@@ -15,6 +15,7 @@ import type {
   CallOptions,
   CallVideoStreams,
   Cdr,
+  RegistrationStatus,
   SoftphoneApi,
   SoftphoneEvents,
   SoftphoneSnapshot,
@@ -112,6 +113,8 @@ export class RemoteSoftphone implements SoftphoneApi {
   private local: SoftphoneApi | undefined;
   private hostInfo: RemoteHostInfo | null = null;
   private currentStatus: RemoteStatus = 'detached';
+  /** `hostLost()` replaced the mirrored state; the next welcome announces the real one. */
+  private lost = false;
   private readonly timeoutMs: number;
   private readonly historyApi = {
     list: () => this.cdrs,
@@ -200,6 +203,23 @@ export class RemoteSoftphone implements SoftphoneApi {
     t?.close();
   }
 
+  /**
+   * The host is gone and took its calls with it (extension reloaded, updated
+   * or turned off): stop showing its last state. Calls end, and `registration`
+   * is shown until a new host's welcome replaces it.
+   */
+  hostLost(registration: RegistrationStatus): void {
+    if (this.currentStatus === 'connected') return;
+    this.lost = true;
+    const previous = this.snapshot;
+    this.setSnapshot({ ...previous, registration, calls: [], activeCallId: null });
+    for (const call of previous.calls) {
+      if (call.state === 'disconnected') continue;
+      this.emitter.emit('call:ended', { call: { ...call, state: 'disconnected', endedAt: Date.now(), disconnectReason: 'failed' } });
+    }
+    if (previous.registration.state !== registration.state) this.emitter.emit('registration:state', registration);
+  }
+
   private detachTransport(reason: Error): void {
     this.transportOffs.forEach((off) => off());
     this.transportOffs = [];
@@ -222,6 +242,10 @@ export class RemoteSoftphone implements SoftphoneApi {
         this.setCdrs(m.cdrs);
         this.setStatus('connected');
         this.setSnapshot(m.snapshot);
+        if (this.lost) {
+          this.lost = false;
+          this.emitter.emit('registration:state', this.snapshot.registration);
+        }
         return;
       case 'config':
         this.cfg = safeResolve(m.config);

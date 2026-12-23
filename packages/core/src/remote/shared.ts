@@ -4,7 +4,8 @@
  * 1. Extension host: the sipkit browser extension runs the instance; this
  *    page is a remote client (`instance.preferExtension`). In mode 'auto'
  *    (the default) this is the only shared host: without the extension the
- *    page runs its own instance.
+ *    page runs its own instance. When the extension is reloaded or updated
+ *    the page attaches to the new one by itself.
  * 2. Web host: same-origin tabs elect a leader with the Web Locks API. The
  *    leader runs the real instance; other tabs are remote clients over
  *    BroadcastChannel. When the leader closes or reloads, the lock passes
@@ -14,7 +15,7 @@
  *    extension, or no Web Locks / BroadcastChannel.
  */
 import { resolveConfig, type ResolvedConfig, type SoftphoneConfigInput } from '../config';
-import type { SoftphoneApi, Unsubscribe } from '../types';
+import type { RegistrationState, SoftphoneApi, Unsubscribe } from '../types';
 import {
   BroadcastClientTransport,
   BroadcastLeaderTransport,
@@ -22,11 +23,16 @@ import {
   webFrame,
   type ChannelLike,
 } from './broadcast';
-import { connectExtension, isExtensionPresent, type ExtensionUnavailableReason } from './extension-client';
+import {
+  connectExtension,
+  isExtensionPresent,
+  isExtensionWindowMessage,
+  type ExtensionUnavailableReason,
+} from './extension-client';
 import { createCdrLog, serveSoftphone, type CdrLog, type RemoteHostSession } from './host';
-import { parseClientMessage, pickProvisioning, type RemoteHostInfo } from './protocol';
+import { parseClientMessage, pickProvisioning, remoteMessage, type ClientByeMessage, type RemoteHostInfo } from './protocol';
 import { RemoteSoftphone } from './remote-softphone';
-import { createLoopbackPair } from './transport';
+import { createLoopbackPair, type RemoteTransport } from './transport';
 
 /** Which host the shared softphone currently uses. */
 export type SharedRole = 'extension' | 'leader' | 'client' | 'local';
@@ -141,6 +147,7 @@ export async function createSharedSoftphone(options: CreateSharedSoftphoneOption
         const remote = makeShared(new RemoteSoftphone({ clientId, initialConfig: options.config }), 'extension');
         try {
           await remote.connect(conn.transport, { timeoutMs: cfg.instance.extensionWelcomeTimeoutMs });
+          keepAttached(remote, conn.transport, { win, clientId, cfg, config: options.config });
           await provisionIfNeeded(remote, options.config);
           return remote;
         } catch {
@@ -166,18 +173,138 @@ export async function createSharedSoftphone(options: CreateSharedSoftphoneOption
   return startWebHost({ ...options, cfg, clientId, locks, createChannel, win });
 }
 
+const isPending = (state: RegistrationState) => state === 'registering' || state === 'connecting';
+
+/** Run `fn` once the host's current registration attempt has succeeded or failed (not when the host goes away first). */
+function onceSettled(remote: RemoteSoftphone, fn: () => void): void {
+  const offs = [
+    remote.subscribe((s) => {
+      if (isPending(s.registration.state)) return;
+      off();
+      fn();
+    }),
+    remote.onStatus(() => off()),
+  ];
+  const off = () => offs.forEach((o) => o());
+}
+
 /** Re-send the page's credentials when the extension instance is not set up for them. */
 async function provisionIfNeeded(remote: RemoteSoftphone, config: SoftphoneConfigInput): Promise<void> {
   const patch = pickProvisioning(config);
   if (!patch.username && !patch.registerHeaders?.length) return;
   const reg = remote.getSnapshot().registration.state;
   const same = remote.config.username === patch.username;
-  if (same && (reg === 'registered' || reg === 'registering' || reg === 'connecting')) return;
+  if (same && reg === 'registered') return;
+  if (same && isPending(reg)) {
+    // Not necessarily signed in: after a browser restart or an update the extension tries the
+    // account without its password, which fails. Decide once the attempt is over, without blocking.
+    onceSettled(remote, () => void provisionIfNeeded(remote, config));
+    return;
+  }
   try {
     await remote.updateConfig(patch);
   } catch {
     /* the extension may ask the user to approve this site first */
   }
+}
+
+/** Retry delays after the extension went away; an `ext:announce` from a new content script retries at once. */
+const REATTACH_DELAYS = [250, 500, 1_000, 1_500, 2_000, 2_500, 3_000, 4_000];
+
+/**
+ * Keep a page attached to the extension: when the extension is reloaded or
+ * updated, drop its last state (it no longer holds) and attach to the new
+ * instance. After the retries the page shows a failed registration, but still
+ * attaches when a content script announces itself (extension turned on again).
+ */
+function keepAttached(
+  remote: SharedSoftphone,
+  first: RemoteTransport,
+  o: { win: Window; clientId: string; cfg: ResolvedConfig; config: SoftphoneConfigInput },
+): void {
+  let stopped = false;
+  let detached = false;
+  let current = first;
+  let connecting = false;
+  let attempt = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  /** Credentials this page signed the extension in with: an update clears the extension's own copy. */
+  let provisioned = pickProvisioning(o.config);
+
+  const watch = (transport: RemoteTransport) => {
+    current = transport;
+    transport.onClose(() => {
+      if (stopped) return;
+      detached = true;
+      attempt = 0;
+      remote.hostLost({ state: 'connecting' });
+      schedule();
+    });
+  };
+  const schedule = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    const delay = REATTACH_DELAYS[attempt++];
+    if (delay !== undefined) timer = setTimeout(() => void reattach(), delay);
+    else remote.hostLost({ state: 'failed', reason: 'The sipkit browser extension is not running. Turn it on, or reload this page.' });
+  };
+  const reattach = async (): Promise<void> => {
+    if (stopped || !detached || connecting) return;
+    connecting = true;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    try {
+      const conn = await connectExtension({ window: o.win, clientId: o.clientId, timeoutMs: o.cfg.instance.extensionTimeoutMs });
+      if (!conn) throw new Error('No extension');
+      if (stopped) return conn.transport.close();
+      try {
+        await remote.connect(conn.transport, { timeoutMs: o.cfg.instance.extensionWelcomeTimeoutMs });
+      } catch (e) {
+        conn.transport.close();
+        throw e;
+      }
+      detached = false;
+      watch(conn.transport);
+    } catch {
+      if (!stopped) schedule();
+      return;
+    } finally {
+      connecting = false;
+    }
+    // Leave a phone that is already signed in alone, whoever signed it in.
+    const signIn = () => {
+      if (remote.getSnapshot().registration.state !== 'registered') void provisionIfNeeded(remote, provisioned);
+    };
+    if (isPending(remote.getSnapshot().registration.state)) onceSettled(remote, signIn);
+    else signIn();
+  };
+  const onMessage = (e: MessageEvent) => {
+    if (e.source !== o.win || e.origin !== o.win.location.origin) return;
+    if (!isExtensionWindowMessage(e.data) || e.data.type !== 'ext:announce') return;
+    // A content script announces itself once, when it starts: the one this page used belongs to a
+    // previous run of the extension, even if its end went unnoticed.
+    if (!detached) {
+      current.send(remoteMessage<ClientByeMessage>({ type: 'bye', clientId: o.clientId }));
+      current.close();
+    }
+    void reattach();
+  };
+  o.win.addEventListener('message', onMessage);
+
+  const updateConfig = remote.updateConfig.bind(remote);
+  remote.updateConfig = async (patch) => {
+    await updateConfig(patch);
+    provisioned = { ...provisioned, ...pickProvisioning(patch) };
+  };
+  // stop() and destroy() disconnect too: the page left on purpose, so don't come back.
+  const disconnect = remote.disconnect.bind(remote);
+  remote.disconnect = () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    o.win.removeEventListener('message', onMessage);
+    disconnect();
+  };
+  watch(first);
 }
 
 type Mutable = { role: SharedRole; instancesCreated: number; roleListeners: Set<(r: SharedRole) => void> };

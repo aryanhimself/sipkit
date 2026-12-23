@@ -76,9 +76,27 @@ click-to-call (links, context menu, omnibox), keyboard shortcuts and an options 
    commands from it. Only messages with the `sipkit/remote` envelope pass the relay, in
    both directions. If the host is replaced (engine switched, offscreen document recreated) the
    relay reconnects and the new `welcome` resyncs the page; if the extension disappears it
-   sends `host-bye` and the page detaches.
+   sends `host-bye` and the page detaches (see [below](#when-the-extension-is-reloaded-updated-or-turned-off)).
 5. A content script that loads after the page posted its hello announces itself
    (`ext:announce`) and the page retries.
+
+### When the extension is reloaded, updated or turned off
+
+The instance runs in the extension, so **a call in progress ends**. Open pages recover without
+a reload:
+
+1. The page stops showing the old state: its calls end (`call:ended`), registration becomes
+   `connecting`, and commands fail with `HOST_UNAVAILABLE`.
+2. When the extension runs again, its background injects the content script into the open tabs
+   of allowed sites (`injectIntoOpenTabs()`). The new script announces itself (`ext:announce`)
+   and the page attaches to the new instance.
+3. An update clears the extension's copy of the password. If the page signed the extension in
+   (credentials in its config, or a successful `updateConfig()`), it does so again. Otherwise the
+   user signs in once more, as after a browser restart.
+
+If the extension is not back after about 20 seconds the page shows a failed registration; it still
+attaches when the extension returns. Pages need `sipkit-core` newer than 0.7.1 for this; older
+ones must be reloaded.
 
 The remote protocol itself (`welcome` / `state` / `event` / `command` / `result`) is described
 in [shared-instance.md](shared-instance.md#the-remote-client) and defined in
@@ -226,7 +244,8 @@ Temporary Add-on* → `apps/extension/dist/firefox/manifest.json`.
   tab mirrors it and mute there shows everywhere; hang-up syncs page ↔ popup in both
   directions; a `tel:` link on another page dials on the extension instance; a
   `<sipkit-phone>` with no instance config, in an iframe of a site that is not allowed itself,
-  attaches (mode `'auto'`, frame-URL check); and without the extension the page falls back to
+  attaches (mode `'auto'`, frame-URL check); an open page attaches again by itself after the
+  extension is reloaded, or turned off and on; and without the extension the page falls back to
   its own instance.
 
 ### Firefox: manual test
@@ -280,7 +299,8 @@ Automated Firefox coverage is build + `web-ext lint`. Before a release:
   to remote clients.
 - Page plugins (`hooks.beforeDial`, `onIncomingCall`, custom plugin APIs) do not run on a
   remote client; the extension instance runs `callHistory` (+ ringtone for SIP).
-- When the extension is reloaded or updated, open pages lose their host (`host-bye`) and need
-  a reload to attach again.
+- Reloading or updating the extension ends a call in progress. Open pages attach again by
+  themselves, except a phone in an iframe whose top page is on a site the extension has no
+  permission for: reload that page.
 - Firefox background-page lifetime is managed by the browser; see the Firefox note above.
 - The default build allows `localhost` only; production builds must set `SIPKIT_EXT_ORIGINS`.

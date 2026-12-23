@@ -82,7 +82,10 @@ Config (`instance`, all optional):
   `result`. `mute()` / `setActiveCall()` and the other `void` methods are fire-and-forget.
 - **Lifecycle.** `start()` does nothing and `stop()` / `disconnect()` only detach: the host owns
   the instance. When the host goes away, pending commands reject with `HOST_UNAVAILABLE` and
-  the last snapshot stays on screen until a new host welcomes the client.
+  the last snapshot stays on screen until a new host welcomes the client. A page attached to the
+  extension is different: the extension's calls are gone with it, so the page ends them, shows
+  `connecting` and attaches again by itself
+  ([details](browser-extension.md#when-the-extension-is-reloaded-updated-or-turned-off)).
 - **What cannot cross a channel**: MediaStreams (`getVideoStreams()` returns `{}` except on the
   leader tab), voicemail audio blobs and Web Push. Plugins run where the instance runs;
   `plugin('call-history')` is served from the host's CDRs.
