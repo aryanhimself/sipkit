@@ -14,6 +14,7 @@ import {
   handleProvision,
   savePreferences,
   initStorageAccess,
+  injectIntoOpenTabs,
   isAllowedClient,
   isExtensionSender,
   syncContentScripts,
@@ -133,6 +134,7 @@ chrome.runtime.onInstalled.addListener(() => {
   void ensureHost().catch(() => undefined);
 });
 void initStorageAccess();
+void injectIntoOpenTabs().catch(() => undefined);
 
 /** e2e / debugging with the mock engine: `__sipkitDebug('simulateIncomingCall', '5550100', 'Jane')`. */
 (globalThis as unknown as { __sipkitDebug: unknown }).__sipkitDebug = (method: string, ...args: unknown[]) =>

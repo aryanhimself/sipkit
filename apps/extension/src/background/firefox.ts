@@ -13,6 +13,7 @@ import {
   handleProvision,
   savePreferences,
   initStorageAccess,
+  injectIntoOpenTabs,
   isAllowedClient,
   isExtensionSender,
   syncContentScripts,
@@ -90,4 +91,5 @@ chrome.permissions.onAdded.addListener(() => void syncContentScripts());
 chrome.permissions.onRemoved.addListener(() => void syncContentScripts());
 chrome.runtime.onInstalled.addListener(() => void syncContentScripts());
 void initStorageAccess();
+void injectIntoOpenTabs().catch(() => undefined);
 void ensureHost();

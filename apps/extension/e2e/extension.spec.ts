@@ -192,6 +192,53 @@ base('without the extension the page falls back to its own instance', async ({ p
   await expect(page.getByTestId('registration-pill')).toHaveAttribute('data-state', 'registered');
 });
 
+test('an open page attaches again by itself after the extension is reloaded, or turned off and on', async ({ ext }) => {
+  const { context, id } = ext;
+  const page = await openAttached(context);
+  await expect(page.getByTestId('registration-pill')).toHaveAttribute('data-state', 'registered');
+  // Sign in from the page, as a CRM does: the reload clears the extension's own copy of the password.
+  await page.evaluate(() => window.__softphone!.updateConfig({ username: '1001', password: 'secret' }));
+  await page.getByTestId('simulate-incoming').click();
+  await page.getByTestId('incoming-call').getByRole('button', { name: 'Answer' }).click();
+  await expect(page.getByTestId('call-screen')).toHaveAttribute('data-call-state', 'connected');
+  await page.evaluate(() => {
+    const w = window as unknown as { __loadedOnce: boolean; __states: string[] };
+    w.__loadedOnce = true;
+    w.__states = [];
+    window.__softphone!.on('registration:state', (r) => w.__states.push(r.state));
+  });
+  const states = () => page.evaluate(() => (window as unknown as { __states: string[] }).__states);
+
+  // chrome://extensions can really restart the extension (chrome.runtime.reload() does not bring it back here).
+  const manager = await context.newPage();
+  await manager.goto('chrome://extensions');
+  await manager.evaluate(async (extId) => {
+    const api = (chrome as unknown as { developerPrivate: { updateProfileConfiguration(c: object): Promise<void>; reload(id: string, o: object): Promise<void> } }).developerPrivate;
+    await api.updateProfileConfiguration({ inDeveloperMode: true });
+    await api.reload(extId, { failQuietly: true });
+  }, id);
+  await expect.poll(states).toContain('connecting');
+  // The call ended with the old extension; the page is signed in on the new one and can call.
+  await expect(page.getByTestId('registration-pill')).toHaveAttribute('data-state', 'registered');
+  await expect(page.getByTestId('call-screen')).toBeHidden();
+  await page.evaluate(() => window.__softphone!.call('5550100').then(() => undefined));
+  await expect(page.getByTestId('call-screen')).toBeVisible();
+
+  const setEnabled = (on: boolean) =>
+    manager.evaluate(
+      ([extId, enabled]) => (chrome as unknown as { management: { setEnabled(id: string, on: boolean): Promise<void> } }).management.setEnabled(extId as string, enabled as boolean),
+      [id, on] as const,
+    );
+  await setEnabled(false);
+  await expect(page.getByTestId('call-screen')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.__softphone!.getSnapshot().registration.state)).not.toBe('registered');
+  await setEnabled(true);
+  await expect(page.getByTestId('registration-pill')).toHaveAttribute('data-state', 'registered');
+  // Never reloaded, never ran a phone of its own.
+  expect(await page.evaluate(() => (window as unknown as { __loadedOnce?: boolean }).__loadedOnce)).toBe(true);
+  expect(await page.evaluate(() => window.__sipkitInstancesCreated ?? 0)).toBe(0);
+});
+
 test('AI noise removal assets load and the wasm compiles under the extension CSP', async ({ ext }) => {
   const page = await ext.context.newPage();
   await page.goto(`chrome-extension://${ext.id}/options.html`);

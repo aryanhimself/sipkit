@@ -140,13 +140,8 @@ export function isAllowedClient(sender: chrome.runtime.MessageSender, settings: 
 
 const DYNAMIC_ID = 'sipkit-dynamic-content';
 
-/**
- * Register the content script on allowed origins beyond the build-time
- * defaults, and on all sites for click-to-call, but only where the user
- * granted the (optional) host permission.
- */
-export async function syncContentScripts(): Promise<void> {
-  if (!chrome.scripting?.registerContentScripts) return;
+/** Allowed origins beyond the build-time defaults (and all sites for click-to-call) that the user granted. */
+async function grantedPatterns(): Promise<string[]> {
   const settings = await getSettings();
   const wanted = new Set(settings.allowedOrigins.filter((p) => !DEFAULT_ORIGINS.includes(p)));
   if (settings.clickToCall) wanted.add('*://*/*');
@@ -154,6 +149,17 @@ export async function syncContentScripts(): Promise<void> {
   for (const p of wanted) {
     if (await chrome.permissions.contains({ origins: [p] }).catch(() => false)) granted.push(p);
   }
+  return granted;
+}
+
+/**
+ * Register the content script on allowed origins beyond the build-time
+ * defaults, and on all sites for click-to-call, but only where the user
+ * granted the (optional) host permission.
+ */
+export async function syncContentScripts(): Promise<void> {
+  if (!chrome.scripting?.registerContentScripts) return;
+  const granted = await grantedPatterns();
   await chrome.scripting.unregisterContentScripts({ ids: [DYNAMIC_ID] }).catch(() => undefined);
   if (!granted.length) return;
   await chrome.scripting
@@ -161,4 +167,30 @@ export async function syncContentScripts(): Promise<void> {
       { id: DYNAMIC_ID, matches: granted, js: ['content.js'], runAt: 'document_start', allFrames: true, persistAcrossSessions: true },
     ])
     .catch(() => undefined);
+}
+
+const INJECTED_KEY = 'sipkit:injected-open-tabs';
+
+/**
+ * Browsers add content scripts to pages as they load, so tabs that were open
+ * before the extension was installed, updated or turned on have none (or one
+ * that lost its extension). Inject it there, so those pages attach without a
+ * reload. Runs once per extension start: session storage is cleared when the
+ * extension is reloaded, updated or turned off. A page that already has a live
+ * content script ignores the second one.
+ */
+export async function injectIntoOpenTabs(): Promise<void> {
+  if (!chrome.scripting?.executeScript) return;
+  if ((await chrome.storage.session.get(INJECTED_KEY))[INJECTED_KEY]) return;
+  await chrome.storage.session.set({ [INJECTED_KEY]: true });
+  const tabs = await chrome.tabs.query({ url: [...DEFAULT_ORIGINS, ...(await grantedPatterns())] });
+  await Promise.all(
+    tabs.map((tab) =>
+      tab.id === undefined
+        ? undefined
+        : chrome.scripting
+            .executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'], injectImmediately: true })
+            .catch(() => undefined),
+    ),
+  );
 }

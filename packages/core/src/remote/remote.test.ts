@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MessageChannel as NodeMessageChannel } from 'node:worker_threads';
 import { createTestSoftphone } from '../testing';
-import { resolveConfig } from '../config';
+import { resolveConfig, type SoftphoneConfigInput } from '../config';
 import type { SoftphoneApi } from '../types';
 import {
   EXTENSION_BRIDGE_NS,
@@ -461,6 +461,192 @@ describe('createSharedSoftphone', () => {
     expect(createLocal).not.toHaveBeenCalled();
     expect(result.getSnapshot().registration.state).toBe('registered');
     await result.destroy();
+    restore();
+  });
+
+  /** A content script whose extension can be reloaded: `unload()` drops its pages, `load()` starts a new one. */
+  const reloadableExtension = (fw: FakeWindow) => {
+    let host: SoftphoneApi | null = null;
+    let port: MessagePort | null = null;
+    const patches: SoftphoneConfigInput[] = [];
+    fw.onPost((data, ports) => {
+      if (!host || !isExtensionWindowMessage(data) || data.type !== 'ext:hello') return;
+      port = ports[0] as MessagePort;
+      port.postMessage({ ns: EXTENSION_BRIDGE_NS, v: 1, type: 'ext:ack' });
+      serveSoftphone(host, new MessagePortTransport(port), {
+        host: { kind: 'extension', engine: 'fake' },
+        onUpdateConfig: async (patch) => void patches.push(patch),
+      });
+    });
+    return {
+      patches,
+      load(next: SoftphoneApi) {
+        host = next;
+        fw.dispatch({ ns: EXTENSION_BRIDGE_NS, v: 1, type: 'ext:announce' });
+      },
+      unload() {
+        host = null;
+        port?.postMessage(remoteMessage({ type: 'host-bye', reason: 'extension-unavailable' }));
+      },
+    };
+  };
+
+  it('drops the old state when the extension is reloaded and attaches to the new one', async () => {
+    const restore = useNodeChannels();
+    const first = await createTestSoftphone();
+    const fw = fakeWindow(undefined, true);
+    const ext = reloadableExtension(fw);
+    ext.load(first.softphone);
+    const remote = (await createSharedSoftphone({ config: {}, createLocal: vi.fn(), env: { window: fw.win } })) as SharedSoftphone;
+    await remote.call('1002');
+    await until(() => remote.getSnapshot().calls.length === 1);
+    const states: string[] = [];
+    const ended: string[] = [];
+    remote.on('registration:state', (r) => states.push(r.state));
+    remote.on('call:ended', ({ call }) => ended.push(call.state));
+
+    ext.unload();
+    await until(() => remote.status === 'detached');
+    // Not "registered" with a live call any more.
+    expect(remote.getSnapshot()).toMatchObject({ registration: { state: 'connecting' }, calls: [], activeCallId: null });
+    expect(ended).toEqual(['disconnected']);
+    await expect(remote.call('1003')).rejects.toMatchObject({ code: 'HOST_UNAVAILABLE' });
+
+    const second = await createTestSoftphone();
+    ext.load(second.softphone);
+    await until(() => remote.status === 'connected');
+    expect(remote.getSnapshot().registration.state).toBe('registered');
+    expect(states).toEqual(['connecting', 'registered']);
+    await remote.call('1004');
+    expect(second.softphone.getSnapshot().calls).toHaveLength(1);
+    // A signed-in extension is left alone.
+    expect(ext.patches).toEqual([]);
+    await remote.destroy();
+    restore();
+  });
+
+  it('signs a reloaded extension in again with the credentials this page gave it', async () => {
+    const restore = useNodeChannels();
+    const first = await createTestSoftphone();
+    const fw = fakeWindow(undefined, true);
+    const ext = reloadableExtension(fw);
+    ext.load(first.softphone);
+    const remote = (await createSharedSoftphone({ config: {}, createLocal: vi.fn(), env: { window: fw.win } })) as SharedSoftphone;
+    await remote.updateConfig({ username: '1009', password: 'pw' });
+    expect(ext.patches).toHaveLength(1);
+    ext.unload();
+    await until(() => remote.status === 'detached');
+    const second = await createTestSoftphone();
+    await second.softphone.unregister();
+    ext.load(second.softphone);
+    await until(() => ext.patches.length === 2);
+    expect(ext.patches[1]).toMatchObject({ username: '1009', password: 'pw' });
+    await remote.destroy();
+    restore();
+  });
+
+  it('waits for an attempt without the password to fail before signing the extension in', async () => {
+    const restore = useNodeChannels();
+    // The extension kept the account but lost the password: it is registering, and will fail.
+    const pending = () => createTestSoftphone({ config: { username: '1009' }, engineOptions: { autoRegister: false } });
+    const first = await pending();
+    expect(first.softphone.getSnapshot().registration.state).toBe('registering');
+    const fw = fakeWindow(undefined, true);
+    const ext = reloadableExtension(fw);
+    ext.load(first.softphone);
+    // On page load (browser restart)...
+    const remote = (await createSharedSoftphone({
+      config: { username: '1009', password: 'pw' },
+      createLocal: vi.fn(),
+      env: { window: fw.win },
+    })) as SharedSoftphone;
+    expect(ext.patches).toHaveLength(0);
+    first.engine.simulateRegistrationFailure(401, 'Unauthorized');
+    await until(() => ext.patches.length === 1);
+    expect(ext.patches[0]).toMatchObject({ username: '1009', password: 'pw' });
+
+    // ...and after the extension was updated.
+    ext.unload();
+    await until(() => remote.status === 'detached');
+    const second = await pending();
+    ext.load(second.softphone);
+    await until(() => remote.status === 'connected');
+    expect(ext.patches).toHaveLength(1);
+    second.engine.simulateRegistrationFailure(401, 'Unauthorized');
+    await until(() => ext.patches.length === 2);
+
+    // An attempt that succeeds needs nothing from the page.
+    ext.unload();
+    await until(() => remote.status === 'detached');
+    const third = await pending();
+    ext.load(third.softphone);
+    await until(() => remote.status === 'connected');
+    third.engine.simulateRegistered();
+    await until(() => remote.getSnapshot().registration.state === 'registered');
+    await tick();
+    expect(ext.patches).toHaveLength(2);
+    await remote.destroy();
+    restore();
+  });
+
+  it('shows a failed registration when the extension stays away, and still attaches when it returns', async () => {
+    const restore = useNodeChannels();
+    const { softphone } = await createTestSoftphone();
+    const fw = fakeWindow(undefined, true);
+    const ext = reloadableExtension(fw);
+    ext.load(softphone);
+    const remote = (await createSharedSoftphone({
+      config: { instance: { extensionTimeoutMs: 200 } },
+      createLocal: vi.fn(),
+      env: { window: fw.win },
+    })) as SharedSoftphone;
+    vi.useFakeTimers();
+    try {
+      ext.unload();
+      await vi.waitFor(() => expect(remote.status).toBe('detached'));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(remote.getSnapshot().registration).toMatchObject({ state: 'failed', reason: expect.stringContaining('extension') });
+    } finally {
+      vi.useRealTimers();
+    }
+    ext.load(softphone);
+    await until(() => remote.status === 'connected');
+    expect(remote.getSnapshot().registration.state).toBe('registered');
+    await remote.destroy();
+    restore();
+  });
+
+  it('moves to a new content script even when the end of the old one went unnoticed', async () => {
+    const restore = useNodeChannels();
+    const first = await createTestSoftphone();
+    const second = await createTestSoftphone();
+    const fw = fakeWindow(undefined, true);
+    const ext = reloadableExtension(fw);
+    ext.load(first.softphone);
+    const remote = (await createSharedSoftphone({ config: {}, createLocal: vi.fn(), env: { window: fw.win } })) as SharedSoftphone;
+    ext.load(second.softphone); // no host-bye from the old one
+    expect(remote.getSnapshot().registration.state).toBe('connecting');
+    await until(() => remote.status === 'connected');
+    await remote.call('1004');
+    expect(second.softphone.getSnapshot().calls).toHaveLength(1);
+    expect(first.softphone.getSnapshot().calls).toHaveLength(0);
+    await remote.destroy();
+    restore();
+  });
+
+  it('does not attach again after stop()', async () => {
+    const restore = useNodeChannels();
+    const { softphone } = await createTestSoftphone();
+    const fw = fakeWindow(undefined, true);
+    const ext = reloadableExtension(fw);
+    ext.load(softphone);
+    const remote = (await createSharedSoftphone({ config: {}, createLocal: vi.fn(), env: { window: fw.win } })) as SharedSoftphone;
+    await remote.stop();
+    const hellos = fw.posted.length;
+    ext.load(softphone);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(remote.status).toBe('detached');
+    expect(fw.posted).toHaveLength(hellos);
     restore();
   });
 

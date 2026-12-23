@@ -11,6 +11,9 @@
  *
  * Runs in every frame (`all_frames`), so a softphone embedded in an iframe
  * attaches too; each frame is checked against the allow-list by its own URL.
+ *
+ * The background also injects this file into tabs that were already open when
+ * the extension was installed, updated or turned on (`injectIntoOpenTabs`).
  */
 import {
   EXTENSION_BRIDGE_NS,
@@ -49,6 +52,9 @@ function markPresence(): void {
   observer.observe(document, { childList: true });
 }
 
+/** The extension was reloaded, updated or turned off; this script stays in the page but can no longer reach it. */
+const isOrphaned = () => !chrome.runtime?.id;
+
 function main(): void {
   markPresence();
   let settings: Settings | null = null;
@@ -75,6 +81,8 @@ function main(): void {
   window.addEventListener('message', (e: MessageEvent) => {
     if (e.source !== window || e.origin !== window.location.origin) return;
     if (!isExtensionWindowMessage(e.data) || e.data.type !== 'ext:hello') return;
+    // Left over from before the extension was reloaded: the new content script answers.
+    if (isOrphaned()) return;
     const pagePort = e.ports[0];
     if (!pagePort) return;
     void settingsReady.then(() => relay(pagePort));
@@ -98,6 +106,7 @@ function main(): void {
       try {
         const res = (await chrome.runtime.sendMessage({ type: 'sipkit:ensure-host' })) as { ok: boolean; value?: { allowed: boolean } } | undefined;
         if (!res?.ok || !res.value?.allowed) throw new Error('refused');
+        if (pageGone) return;
         const port = chrome.runtime.connect({ name: CLIENT_PORT });
         runtimePort = port;
         attempts = 0;
@@ -116,12 +125,24 @@ function main(): void {
         retry();
       }
     };
+    // Extension reloaded or gone: tell the page, which attaches again once a new content script runs.
+    const hostGone = () => {
+      close();
+      pagePort.postMessage({ p: 'sipkit/remote', v: 1, type: 'host-bye', reason: 'extension-unavailable' });
+      pagePort.close();
+    };
+    const close = () => {
+      pageGone = true;
+      clearInterval(watchdog);
+    };
+    // A request sent just before the extension is reloaded never settles, so retrying alone can hang.
+    const watchdog = setInterval(() => {
+      if (isOrphaned()) hostGone();
+    }, 1000);
     const retry = () => {
       if (pageGone) return;
-      if (!chrome.runtime?.id || ++attempts > 20) {
-        // Extension reloaded or gone: tell the page so it can fall back.
-        pagePort.postMessage({ p: 'sipkit/remote', v: 1, type: 'host-bye', reason: 'extension-unavailable' });
-        pagePort.close();
+      if (isOrphaned() || ++attempts > 20) {
+        hostGone();
         return;
       }
       setTimeout(() => void connect(), Math.min(2000, 100 * attempts));
@@ -133,7 +154,7 @@ function main(): void {
       if (runtimePort) runtimePort.postMessage(m);
       else if (queue.length < 50) queue.push(m);
       if (m.type === 'bye') {
-        pageGone = true;
+        close();
         runtimePort?.disconnect();
         pagePort.close();
       }
@@ -148,7 +169,7 @@ function main(): void {
   document.addEventListener(
     'click',
     (e: MouseEvent) => {
-      if (!settings?.clickToCall || !e.isTrusted || e.defaultPrevented || e.button !== 0) return;
+      if (isOrphaned() || !settings?.clickToCall || !e.isTrusted || e.defaultPrevented || e.button !== 0) return;
       const target = e.target instanceof Element ? e.target : null;
       const link = target?.closest('a[href]') as HTMLAnchorElement | null;
       const href = link?.getAttribute('href') ?? '';
